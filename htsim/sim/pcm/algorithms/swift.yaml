@@ -85,11 +85,24 @@ parameter:
   - {macro: P_INITIAL_CWND, dtype: uint, value: 49800}
 
   # All delay parameters are in 128-ns PCM ticks.
-  - {macro: P_BASE_DELAY, dtype: uint, value: 156}
-  - {macro: P_FS_RANGE, dtype: uint, value: 781}
-  - {macro: P_HOP_DELAY, dtype: float, value: 23.85}
+  #
+  # Tuned for the evaluation network (docs/pcm-eval.md): base RTT 14 us
+  # (109 ticks), and a full switch queue adds about 14 us. The earlier values
+  # (base 156, flow scaling up to 781, 4 hops of 23.85) gave a target of
+  # 32-132 us, above any RTT this network has, so Swift never cut its window.
+  # Now the target is 20 us (160 ticks) plus up to 5 us of flow scaling: 6 to
+  # 11 us of queueing, less than one full queue. The hop count is folded into the
+  # base delay, since every path here has about the same base RTT.
+  # Chosen from a sweep of base delay 115-200, flow scaling 0/40 and
+  # P_AI 1/4 (htsim/sim/datacenter/pcm_eval.py, seeds 1-3).
+  - {macro: P_BASE_DELAY, dtype: uint, value: 160}
+  - {macro: P_FS_RANGE, dtype: uint, value: 40}
+  - {macro: P_HOP_DELAY, dtype: float, value: 0}
   - {macro: P_HOP_COUNT, dtype: uint, value: 4}
 
-  - {macro: P_AI, dtype: float, value: 1.0}
+  # Additive increase in packets per RTT. 4 rather than Swift's usual 1: on
+  # short flows (2 MB permutation, about 12 RTTs), 1 left the window too long
+  # below the BDP after a cut (+13% JCT against +8%).
+  - {macro: P_AI, dtype: float, value: 4.0}
   - {macro: P_BETA, dtype: float, value: 0.8}
   - {macro: P_MAX_MDF, dtype: float, value: 0.5}

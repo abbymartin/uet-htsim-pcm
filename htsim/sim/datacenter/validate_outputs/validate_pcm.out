@@ -59,3 +59,53 @@ Running ./htsim_uec -tm connection_matrices/incast.cm -sender_cc_only -end 3000 
 [PASS] Connection count 15
 FCT Spread 616.596 -> 2566.84 ratio 4.162920291406367
 Summary: PCM: CCCs: 15 Events: 28862 Calls: 8029 DeadlineCalls: 0 TimerEvents: 8028 CwndUpdates: 8028 RequestsWhileBusy: 6810 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM NSCC 128 node incast 
+==========================================
+Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/nscc.yaml 
+[PASS] Tail FCT 21036.7 us below the target of 22100 us
+[PASS] Connection count 127
+FCT Spread 10879.8 -> 21036.7 ratio 1.9335557638927188
+Summary: PCM: CCCs: 127 Events: 270339 Calls: 135126 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 135126 RequestsWhileBusy: 0 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM Swift 128 node incast 
+==========================================
+Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/swift.yaml 
+[PASS] Tail FCT 21254.1 us below the target of 22300 us
+[PASS] Connection count 127
+FCT Spread 1178.74 -> 21254.1 ratio 18.031202809779934
+Summary: PCM: CCCs: 127 Events: 357700 Calls: 178801 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 178801 RequestsWhileBusy: 0 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM TIMELY 128 node incast 
+==========================================
+Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/timely.yaml 
+[PASS] Tail FCT 21150.3 us below the target of 22200 us
+[PASS] Connection count 127
+FCT Spread 2103.02 -> 21150.3 ratio 10.057108348945802
+Summary: PCM: CCCs: 127 Events: 308771 Calls: 154339 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 153068 RequestsWhileBusy: 0 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM DCQCN 128 node incast 
+==========================================
+Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/dcqcn.yaml 
+[PASS] Tail FCT 21307.6 us below the target of 22400 us
+[PASS] Connection count 127
+FCT Spread 9734.65 -> 21307.6 ratio 2.188840893098365
+Summary: PCM: CCCs: 127 Events: 380796 Calls: 215017 DeadlineCalls: 0 TimerEvents: 49276 CwndUpdates: 215017 RequestsWhileBusy: 0 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM BBR 128 node incast 
+==========================================
+Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/bbr.yaml 
+[PASS] Tail FCT 21181.6 us below the target of 22250 us
+[PASS] Connection count 127
+FCT Spread 10743.8 -> 21181.6 ratio 1.9715184571566857
+Summary: PCM: CCCs: 127 Events: 302454 Calls: 151152 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 151152 RequestsWhileBusy: 0 Errors: 0

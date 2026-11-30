@@ -13,12 +13,23 @@ constexpr int64_t kMinCwnd = 4150;
 constexpr int64_t kMaxCwnd = 262926;
 constexpr int64_t kInitialCwnd = 49800;
 
+// timely.yaml with every parameter set to the values the tests were written
+// for (the TIMELY paper's T_LOW = 50 us, T_HIGH = 500 us, as 128-ns ticks), so
+// that tuning timely.yaml doesn't break them.
+PcmSpec timelySpec() {
+    PcmSpec spec = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/timely.yaml");
+    for (const char* p : {"P_MIN_CWND=4150", "P_MAX_CWND=262926", "P_INITIAL_CWND=49800",
+                          "P_T_LOW=391", "P_T_HIGH=3910", "P_ALPHA=0.01", "P_BETA=0.8",
+                          "P_SMOOTHING=0.8", "P_UPDATE_INTERVAL=110",
+                          "P_NACK_REDUCTION=0.5"})
+        pcmOverrideParameter(spec, p);
+    return spec;
+}
+
 class FakeTimelySender {
 public:
     explicit FakeTimelySender(int64_t cwnd = kInitialCwnd)
-        : _ccc(std::make_shared<const PcmAlgorithm>(
-            pcmLoadSpecFile(
-                std::string(PCM_ALGORITHMS_DIR) + "/timely.yaml")), 0),
+        : _ccc(std::make_shared<const PcmAlgorithm>(timelySpec()), 0),
           _cwnd(cwnd) {}
 
     void advanceTicks(uint64_t ticks) {
@@ -77,9 +88,13 @@ private:
 
 } // namespace
 
+// timely.yaml as shipped, without the tests' parameter values.
 TEST(PcmTimelyTest, Loads) {
-    FakeTimelySender s;
-    EXPECT_FALSE(s.ccc().inError());
+    PcmCcc ccc(std::make_shared<const PcmAlgorithm>(
+                   pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/timely.yaml")),
+               0);
+    EXPECT_FALSE(ccc.inError());
+    EXPECT_TRUE(ccc.algorithm().warnings().empty());
 }
 
 TEST(PcmTimelyTest, LowRttIncreasesCwnd) {
