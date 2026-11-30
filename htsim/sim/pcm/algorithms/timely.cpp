@@ -1,3 +1,9 @@
+// -*- c-basic-offset: 4; indent-tabs-mode: nil -*-
+//
+// TIMELY (Mittal et al., SIGCOMM 2015), RTT-gradient based. timely.yaml
+// describes the RTT regions and its parameters, tuned for the evaluation
+// network. Differs from the paper: TIMELY sets a sending rate; here it sets
+// a window, since the sender cannot limit its rate yet.
 
 #include "uet_pcm.h"
 

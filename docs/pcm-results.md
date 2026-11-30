@@ -3,31 +3,62 @@
 The current results of the PCM evaluation. [pcm-eval.md](pcm-eval.md) tells
 what each scenario and metric is.
 
-- **Made on:** 2026-11-09, with `./pcm_eval.py` (all scenarios; algorithms
-  `nscc`, `dctcp` and `pcm_dctcp`; seeds 1, 2 and 3).
-- **Code:** the simulator and the algorithms of commit `83dd2e8`.
+- **Made on:** 2026-11-30, with `./pcm_eval.py` (all scenarios; the default
+  set of algorithms: built-in `nscc` and `dctcp`, and PCM `pcm_dctcp`,
+  `pcm_dctcp_a0`, `pcm_nscc`, `pcm_swift`, `pcm_timely`, `pcm_dcqcn` and
+  `pcm_bbr`; seeds 1, 2 and 3).
+- **Code:** the simulator and the algorithms of the commit that changed this
+  file last (`git log -1 docs/pcm-results.md`).
 - **To update:** run `./pcm_eval.py` in `htsim/sim/datacenter/`. Then copy
-  `pcm_eval_out/summary.md` into §3, and change the date and the commit above.
+  `pcm_eval_out/summary.md` into §3, and change the date above.
   Do this after a change to the simulator, an algorithm or a scenario.
 
 ## 1. Observations
 
-- All flows finish in all 54 runs. No CCC goes into the ERROR state.
-- **Permutation:** PCM `dctcp` is slow. Its tail FCT is 449 µs; built-in
-  DCTCP has 237 µs and NSCC 212 µs. Its mean queue is only 8 KB and it has no
-  trims. Thus it probably does not send enough to fill the links.
-- **Incasts:** PCM `dctcp` gets more trims than built-in DCTCP: 45% more for
-  8-to-1, 76% for 32-to-1, 16% for 127-to-1. Its FCTs are almost the same.
-- **Queues:** in the 8- and 32-to-1 incasts, both DCTCPs keep a mean queue of
-  about half that of NSCC. In the 127-to-1 incast, the queue is full for all
-  three.
-- **Mixed:** the algorithms divide the bandwidth differently. NSCC gives more to
-  the large `bg` flows (tail FCT 1097 µs, against about 1400 µs for the DCTCPs).
-  The DCTCPs give more to the `ai` job (tail FCT 1164 µs and 1205 µs, against
-  1356 µs for NSCC).
-- **Handler load:** PCM `dctcp` makes 88 to 638 handler calls for each MB. The
-  most is in the 127-to-1 incast (about 2.5 calls for each data packet), because
-  each NACK also causes a call.
+- All flows finish in all 162 runs. No CCC goes into the ERROR state.
+- **`pcm_nscc`** is within about 1% of built-in NSCC in JCT in every scenario
+  except `alltoall` (+7%). It is a close but not exact port (see `nscc.cpp`).
+- **`pcm_dctcp`** is DCTCP as in Linux: `alpha` starts at 1.0, so the first
+  ECN mark halves the window. The 2 MB permutation flows (about 12 RTTs) never
+  grow it back: JCT 449 µs, against 237 µs for built-in DCTCP and 212 µs for
+  NSCC. Its mean queue there is only 8 KB, with no trims: it does not fill the
+  links. On the incasts and `mixed`, its JCT is within 1% of NSCC.
+- **`pcm_dctcp_a0`** is the same algorithm tuned: `alpha` starts at 0
+  (`-pcm_param P_ALPHA_INIT=0`). The permutation JCT drops to 215 µs, and the
+  `ai` job of `mixed` gets the best JCT of all algorithms (1067 µs, against
+  1356 µs for NSCC). The cost is trims: 1.8× `pcm_dctcp`'s in `incast_8`, 1.1×
+  in `incast_32`, 2.5× in `mixed`.
+- **`pcm_swift` and `pcm_timely`** were tuned for this network (see the
+  comments in `swift.yaml` and `timely.yaml`). With the papers' delay
+  thresholds (32 µs or more for Swift, 50 and 500 µs for TIMELY), no RTT here
+  was high enough to cut the window: Swift had 10-15× NSCC's trims, and
+  `incast_127` never finished with TIMELY. Now their JCTs are within 2% of
+  NSCC on the incasts and `mixed` (TIMELY: +13% on `incast_8`), and 9-12% above
+  on the permutation.
+  - Both are **unfair in large incasts**: Jain's index is 0.37 (Swift) and 0.53
+    (TIMELY) in `incast_127`, against 0.98 for the others. The JCT is good
+    because the receiver's link stays full, but some flows get much more than
+    others.
+  - Swift still trims a lot: 3.9× NSCC in `incast_8`, 7.1× in `incast_32`,
+    1.9× in `incast_127`.
+  - Both use a window. TIMELY is a rate algorithm in its paper, and Swift
+    paces when its window is below one packet; neither is possible until the
+    sender can limit its rate ([roadmap.md](roadmap.md), phase 2).
+- **`pcm_dcqcn`** is the slowest: +54% JCT on the permutation, +21% on
+  `incast_8`. It is not tuned yet. Like TIMELY, it is a rate algorithm that
+  sets a window here.
+- **`pcm_bbr`** is close to NSCC on the permutation and `incast_127`, +8% on
+  `incast_32` and `mixed`, and +33% on `alltoall`, where it has the fewest
+  trims (23) and the smallest queue.
+- **`alltoall`** separates the algorithms poorly: each sender's own link is the
+  bottleneck, and built-in DCTCP, `pcm_dctcp_a0` and a fixed window send
+  exactly the same packets ([pcm-eval.md](pcm-eval.md) §3).
+- **Mixed:** NSCC and `pcm_nscc` give more to the large `bg` flows (JCT about
+  1090 µs); the DCTCPs give more to the `ai` job (`pcm_dctcp_a0` most). `pcm_timely` has the best
+  `bg` JCT (1080 µs) and a slow `ai` job (1659 µs).
+- **Handler load:** the PCM algorithms make 82 to 1031 handler calls for each
+  MB. The most is in `incast_127` (up to 4 calls for each data packet, for
+  DCQCN), because each NACK also causes a call.
 
 ## 2. How to read the tables
 
@@ -79,129 +110,129 @@ Mean over seeds 1,2,3. KB = 1024 bytes. Bold: the best value. (+N%): the differe
 
 ### incast_8
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | **664.9** | 665.4 (+0.1%) | 673.8 (+1.3%) |
-| FCT p99 (us) | smaller | 723.2 (+0.0%) | 726.5 (+0.5%) | **723.1** |
-| JCT (us) | smaller | 723.2 (+0.0%) | 726.5 (+0.5%) | **723.1** |
-| goodput (Gbit/s) | larger | **92.8** | 92.4 (-0.5%) | **92.8** |
-| Jain fairness | larger | **0.997** | 0.995 (-0.2%) | 0.996 (-0.1%) |
-| retransmitted (%) | smaller | 20.61 (+6.2%) | **19.41** | 28.13 (+45%) |
-| trims | smaller | 424 (+6.2%) | **399** | 578 (+45%) |
-| peak queue (KB) | smaller | 174.9 (+0.1%) | 174.9 (+0.1%) | **174.8** |
-| mean queue (KB) | smaller | 127.0 (+123%) | 63.0 (+11%) | **57.0** |
-| handler calls / MB |  | - | - | 242.3 |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | 664.9 (+25%) | 665.4 (+25%) | 673.8 (+27%) | 661.9 (+24%) | 619.3 (+16%) | 659.4 (+24%) | **532.4** | 659.5 (+24%) | 596.0 (+12%) |
+| FCT p99 (us) | smaller | 723.2 (+2.0%) | 726.5 (+2.5%) | 723.1 (+2.0%) | 734.4 (+3.6%) | 712.4 (+0.5%) | **709.1** | 818.8 (+15%) | 877.0 (+24%) | 730.9 (+3.1%) |
+| JCT (us) | smaller | 723.2 (+2.0%) | 726.5 (+2.5%) | 723.1 (+2.0%) | 734.4 (+3.6%) | 712.4 (+0.5%) | **709.1** | 818.8 (+15%) | 877.0 (+24%) | 730.9 (+3.1%) |
+| goodput (Gbit/s) | larger | 92.8 (-2.0%) | 92.4 (-2.4%) | 92.8 (-1.9%) | 91.4 (-3.4%) | 94.2 (-0.5%) | **94.6** | 82.0 (-13%) | 76.7 (-19%) | 91.9 (-2.9%) |
+| Jain fairness | larger | **0.997** | 0.995 (-0.2%) | 0.996 (-0.1%) | 0.985 (-1.2%) | 0.984 (-1.3%) | 0.992 (-0.5%) | 0.902 (-9.5%) | 0.986 (-1.1%) | 0.977 (-2.0%) |
+| retransmitted (%) | smaller | 20.61 (+6.2%) | **19.41** | 28.13 (+45%) | 49.87 (+157%) | 20.41 (+5.2%) | 81.21 (+318%) | 39.28 (+102%) | 58.11 (+199%) | 27.46 (+42%) |
+| trims | smaller | 424 (+6.2%) | **399** | 578 (+45%) | 1025 (+157%) | 420 (+5.2%) | 1670 (+318%) | 808 (+102%) | 1195 (+199%) | 565 (+42%) |
+| peak queue (KB) | smaller | 174.9 (+0.1%) | 174.9 (+0.1%) | **174.8** | 174.9 (+0.1%) | 174.9 (+0.1%) | 174.9 (+0.1%) | 174.9 (+0.1%) | **174.8** | 174.9 (+0.0%) |
+| mean queue (KB) | smaller | 127.0 (+167%) | 63.0 (+33%) | 57.0 (+20%) | 73.2 (+54%) | 121.5 (+156%) | 126.9 (+167%) | **47.5** | 64.3 (+35%) | 123.6 (+160%) |
+| handler calls / MB |  | - | - | 242.3 | 323.1 | 294.9 | 454.2 | 258.7 | 357.7 | 296.1 |
 
 ### incast_32
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | **2515.0** | 2604.9 (+3.6%) | 2634.5 (+4.8%) |
-| FCT p99 (us) | smaller | **2769.7** | 2771.9 (+0.1%) | 2788.0 (+0.7%) |
-| JCT (us) | smaller | **2769.7** | 2771.9 (+0.1%) | 2788.0 (+0.7%) |
-| goodput (Gbit/s) | larger | **96.9** | 96.8 (-0.1%) | 96.3 (-0.7%) |
-| Jain fairness | larger | 0.992 (-0.2%) | **0.995** | 0.990 (-0.5%) |
-| retransmitted (%) | smaller | 25.13 (+8.4%) | **23.19** | 40.82 (+76%) |
-| trims | smaller | 2066 (+8.4%) | **1907** | 3357 (+76%) |
-| peak queue (KB) | smaller | **176.2** | 176.6 (+0.2%) | **176.2** |
-| mean queue (KB) | smaller | 143.3 (+60%) | 91.4 (+2.3%) | **89.3** |
-| handler calls / MB |  | - | - | 326.6 |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | 2515.0 (+23%) | 2604.9 (+27%) | 2634.5 (+29%) | 2649.0 (+30%) | 2523.1 (+23%) | 2621.9 (+28%) | 2349.6 (+15%) | 2611.3 (+28%) | **2043.2** |
+| FCT p99 (us) | smaller | 2769.7 (+0.2%) | 2771.9 (+0.3%) | 2788.0 (+0.9%) | 2786.7 (+0.8%) | **2763.6** | 2822.8 (+2.1%) | 2800.2 (+1.3%) | 2964.3 (+7.3%) | 2995.6 (+8.4%) |
+| JCT (us) | smaller | 2769.7 (+0.2%) | 2771.9 (+0.3%) | 2788.0 (+0.9%) | 2786.7 (+0.8%) | **2763.6** | 2822.8 (+2.1%) | 2800.2 (+1.3%) | 2964.3 (+7.3%) | 2995.6 (+8.4%) |
+| goodput (Gbit/s) | larger | 96.9 (-0.2%) | 96.8 (-0.3%) | 96.3 (-0.9%) | 96.3 (-0.8%) | **97.1** | 95.1 (-2.1%) | 95.9 (-1.3%) | 90.6 (-6.8%) | 89.7 (-7.7%) |
+| Jain fairness | larger | 0.992 (-0.2%) | **0.995** | 0.990 (-0.5%) | 0.991 (-0.3%) | 0.983 (-1.1%) | 0.791 (-20%) | 0.645 (-35%) | 0.984 (-1.1%) | 0.853 (-14%) |
+| retransmitted (%) | smaller | 25.13 (+8.4%) | **23.19** | 40.82 (+76%) | 46.27 (+100%) | 26.28 (+13%) | 178.07 (+668%) | 58.17 (+151%) | 98.10 (+323%) | 68.96 (+197%) |
+| trims | smaller | 2066 (+8.4%) | **1907** | 3357 (+76%) | 3805 (+100%) | 2162 (+13%) | 14645 (+668%) | 4784 (+151%) | 8068 (+323%) | 5672 (+197%) |
+| peak queue (KB) | smaller | 176.2 (+0.0%) | 176.6 (+0.3%) | 176.2 (+0.0%) | 176.2 (+0.0%) | 176.6 (+0.3%) | 176.7 (+0.3%) | 176.7 (+0.3%) | 176.2 (+0.0%) | **176.1** |
+| mean queue (KB) | smaller | 143.3 (+153%) | 91.4 (+61%) | 89.3 (+58%) | 93.5 (+65%) | 146.5 (+159%) | 144.7 (+155%) | 145.4 (+157%) | **56.6** | 135.1 (+139%) |
+| handler calls / MB |  | - | - | 326.6 | 341.8 | 320.4 | 712.6 | 400.4 | 554.3 | 413.7 |
 
 ### incast_127
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | 10893.4 (+0.2%) | **10873.6** | 10910.6 (+0.3%) |
-| FCT p99 (us) | smaller | **11051.3** | 11057.2 (+0.1%) | 11097.1 (+0.4%) |
-| JCT (us) | smaller | 11068.9 (+0.0%) | **11065.0** | 11109.8 (+0.4%) |
-| goodput (Gbit/s) | larger | 96.2 (-0.0%) | **96.3** | 95.9 (-0.4%) |
-| Jain fairness | larger | 0.979 (-0.2%) | 0.979 (-0.2%) | **0.981** |
-| retransmitted (%) | smaller | **126.82** | 127.37 (+0.4%) | 148.35 (+17%) |
-| trims | smaller | **41393** | 41572 (+0.4%) | 48420 (+17%) |
-| peak queue (KB) | smaller | 325.7 (+6.4%) | 346.5 (+13%) | **306.0** |
-| mean queue (KB) | smaller | 169.9 (+0.2%) | **169.6** | **169.6** |
-| handler calls / MB |  | - | - | 637.7 |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | 10893.4 (+0.7%) | 10873.6 (+0.5%) | 10910.6 (+0.8%) | 10903.0 (+0.7%) | 10878.3 (+0.5%) | 11045.9 (+2.1%) | 10898.2 (+0.7%) | 11033.0 (+1.9%) | **10822.7** |
+| FCT p99 (us) | smaller | **11051.3** | 11057.2 (+0.1%) | 11097.1 (+0.4%) | 11116.4 (+0.6%) | **11051.3** | 11251.9 (+1.8%) | 11115.8 (+0.6%) | 11328.0 (+2.5%) | 11153.9 (+0.9%) |
+| JCT (us) | smaller | 11068.9 (+0.0%) | **11065.0** | 11109.8 (+0.4%) | 11136.3 (+0.6%) | 11082.6 (+0.2%) | 11257.5 (+1.7%) | 11134.7 (+0.6%) | 11368.8 (+2.7%) | 11192.1 (+1.1%) |
+| goodput (Gbit/s) | larger | 96.2 (-0.0%) | **96.3** | 95.9 (-0.4%) | 95.7 (-0.6%) | 96.1 (-0.2%) | 94.6 (-1.7%) | 95.7 (-0.6%) | 93.7 (-2.7%) | 95.2 (-1.1%) |
+| Jain fairness | larger | 0.979 (-0.2%) | 0.979 (-0.2%) | **0.981** | 0.980 (-0.1%) | 0.980 (-0.1%) | 0.369 (-62%) | 0.527 (-46%) | 0.955 (-2.6%) | 0.980 (-0.1%) |
+| retransmitted (%) | smaller | **126.82** | 127.37 (+0.4%) | 148.35 (+17%) | 149.08 (+18%) | 128.28 (+1.1%) | 245.52 (+94%) | 163.36 (+29%) | 220.41 (+74%) | 157.04 (+24%) |
+| trims | smaller | **41393** | 41572 (+0.4%) | 48420 (+17%) | 48656 (+18%) | 41868 (+1.1%) | 80092 (+93%) | 53318 (+29%) | 71910 (+74%) | 51255 (+24%) |
+| peak queue (KB) | smaller | 325.7 (+6.4%) | 346.5 (+13%) | **306.0** | 306.5 (+0.1%) | 345.6 (+13%) | 417.5 (+36%) | 432.2 (+41%) | 317.6 (+3.8%) | 306.4 (+0.1%) |
+| mean queue (KB) | smaller | 169.9 (+1.8%) | 169.6 (+1.6%) | 169.6 (+1.6%) | 169.3 (+1.4%) | 169.9 (+1.8%) | 171.6 (+2.8%) | 170.6 (+2.2%) | **167.0** | 169.2 (+1.3%) |
+| handler calls / MB |  | - | - | 637.7 | 639.5 | 586.2 | 887.7 | 676.4 | 1030.7 | 659.8 |
 
 ### permutation
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | **201.3** | 205.6 (+2.1%) | 296.9 (+47%) |
-| FCT p99 (us) | smaller | **211.3** | 233.3 (+10%) | 441.8 (+109%) |
-| JCT (us) | smaller | **211.9** | 236.8 (+12%) | 448.7 (+112%) |
-| goodput (Gbit/s) | larger | **10136.0** | 9069.7 (-11%) | 4786.8 (-53%) |
-| Jain fairness | larger | **0.999** | 0.997 (-0.2%) | 0.948 (-5.2%) |
-| retransmitted (%) | smaller | **0.00** | **0.00** | **0.00** |
-| trims | smaller | **0** | **0** | **0** |
-| peak queue (KB) | smaller | 145.9 (+21%) | 140.6 (+17%) | **120.3** |
-| mean queue (KB) | smaller | 43.6 (+441%) | 29.9 (+271%) | **8.1** |
-| handler calls / MB |  | - | - | 87.6 |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | **201.3** | 205.6 (+2.1%) | 296.9 (+47%) | **201.3** | **201.3** | 204.7 (+1.7%) | 204.8 (+1.7%) | 236.3 (+17%) | 204.2 (+1.4%) |
+| FCT p99 (us) | smaller | 211.3 (+0.9%) | 233.3 (+11%) | 441.8 (+111%) | 212.3 (+1.4%) | **209.4** | 229.1 (+9.4%) | 232.4 (+11%) | 297.7 (+42%) | 213.4 (+1.9%) |
+| JCT (us) | smaller | 211.9 (+0.7%) | 236.8 (+13%) | 448.7 (+113%) | 214.9 (+2.1%) | **210.4** | 230.9 (+9.7%) | 237.1 (+13%) | 326.7 (+55%) | 214.5 (+1.9%) |
+| goodput (Gbit/s) | larger | 10136.0 (-0.7%) | 9069.7 (-11%) | 4786.8 (-53%) | 9996.6 (-2.1%) | **10206.4** | 9305.1 (-8.8%) | 9057.5 (-11%) | 6599.0 (-35%) | 10012.4 (-1.9%) |
+| Jain fairness | larger | **0.999** | 0.997 (-0.2%) | 0.948 (-5.2%) | **0.999** | **0.999** | 0.997 (-0.2%) | 0.998 (-0.1%) | 0.988 (-1.1%) | **0.999** |
+| retransmitted (%) | smaller | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** |
+| trims | smaller | **0** | **0** | **0** | **0** | **0** | **0** | **0** | **0** | **0** |
+| peak queue (KB) | smaller | 145.9 (+21%) | 140.6 (+17%) | **120.3** | 147.3 (+22%) | 156.7 (+30%) | 143.3 (+19%) | 137.8 (+15%) | 121.6 (+1.1%) | 147.3 (+22%) |
+| mean queue (KB) | smaller | 43.6 (+441%) | 29.9 (+271%) | **8.1** | 44.2 (+448%) | 51.2 (+536%) | 37.6 (+367%) | 33.8 (+319%) | 18.4 (+128%) | 42.3 (+424%) |
+| handler calls / MB |  | - | - | 87.6 | 87.2 | 87.5 | 82.0 | 83.6 | 86.3 | 83.0 |
 
 ### alltoall
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | **663.0** | 673.3 (+1.6%) | 670.5 (+1.1%) |
-| FCT p99 (us) | smaller | 713.4 (+1.1%) | **705.6** | 731.5 (+3.7%) |
-| JCT (us) | smaller | 753.2 (+6.2%) | **709.0** | 814.4 (+15%) |
-| goodput (Gbit/s) | larger | 10693.7 (-5.9%) | **11358.3** | 9892.3 (-13%) |
-| Jain fairness | larger | 0.999 (-0.1%) | **1.000** | 0.999 (-0.1%) |
-| retransmitted (%) | smaller | **0.65** | 1.63 (+148%) | 0.90 (+37%) |
-| trims | smaller | **1620** | 4028 (+149%) | 2218 (+37%) |
-| peak queue (KB) | smaller | 176.3 (+0.9%) | 177.1 (+1.4%) | **174.7** |
-| mean queue (KB) | smaller | **50.1** | 59.4 (+19%) | 62.7 (+25%) |
-| handler calls / MB |  | - | - | 122.4 |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | 663.0 (+5.3%) | 673.3 (+6.9%) | 670.5 (+6.5%) | 673.3 (+6.9%) | 662.1 (+5.1%) | 657.5 (+4.4%) | 661.3 (+5.0%) | 659.1 (+4.7%) | **629.7** |
+| FCT p99 (us) | smaller | 713.4 (+1.1%) | **705.6** | 731.5 (+3.7%) | **705.6** | 717.1 (+1.6%) | 728.8 (+3.3%) | 751.3 (+6.5%) | 811.9 (+15%) | 912.1 (+29%) |
+| JCT (us) | smaller | 753.2 (+6.2%) | **709.0** | 814.4 (+15%) | **709.0** | 802.8 (+13%) | 752.0 (+6.1%) | 803.3 (+13%) | 942.0 (+33%) | 998.6 (+41%) |
+| goodput (Gbit/s) | larger | 10693.7 (-5.9%) | **11358.3** | 9892.3 (-13%) | **11358.3** | 10041.7 (-12%) | 10709.2 (-5.7%) | 10024.8 (-12%) | 8576.9 (-24%) | 8067.8 (-29%) |
+| Jain fairness | larger | 0.999 (-0.1%) | **1.000** | 0.999 (-0.1%) | **1.000** | 0.999 (-0.1%) | 0.995 (-0.4%) | 0.998 (-0.2%) | 0.995 (-0.4%) | 0.986 (-1.3%) |
+| retransmitted (%) | smaller | 0.65 (+5307%) | 1.63 (+13327%) | 0.90 (+7311%) | 1.63 (+13327%) | 0.62 (+5000%) | 0.16 (+1243%) | 0.46 (+3717%) | 0.23 (+1782%) | **0.01** |
+| trims | smaller | 1620 (+6945%) | 4028 (+17413%) | 2218 (+9542%) | 4028 (+17413%) | 1527 (+6539%) | 403 (+1651%) | 1144 (+4875%) | 565 (+2355%) | **23** |
+| peak queue (KB) | smaller | 176.3 (+1.1%) | 177.1 (+1.5%) | 174.7 (+0.1%) | 177.1 (+1.5%) | 176.2 (+1.0%) | 174.6 (+0.1%) | 175.5 (+0.6%) | 174.6 (+0.1%) | **174.5** |
+| mean queue (KB) | smaller | 50.1 (+86%) | 59.4 (+121%) | 62.7 (+133%) | 59.4 (+121%) | 47.7 (+78%) | 52.3 (+95%) | 48.6 (+81%) | 36.4 (+35%) | **26.9** |
+| handler calls / MB |  | - | - | 122.4 | 121.8 | 124.5 | 124.1 | 121.3 | 162.0 | 143.6 |
 
 ### mixed
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | **672.1** | 700.9 (+4.3%) | 697.3 (+3.8%) |
-| FCT p99 (us) | smaller | **1883.9** | 1905.5 (+1.1%) | 1915.3 (+1.7%) |
-| JCT (us) | smaller | **2050.0** | 2057.2 (+0.4%) | 2058.2 (+0.4%) |
-| goodput (Gbit/s) | larger | **2815.4** | 2805.5 (-0.3%) | 2804.2 (-0.4%) |
-| Jain fairness | larger | 0.658 (-11%) | **0.742** | 0.726 (-2.1%) |
-| retransmitted (%) | smaller | 5.08 (+9.5%) | 4.86 (+4.7%) | **4.64** |
-| trims | smaller | 9002 (+10%) | 8607 (+5.5%) | **8161** |
-| peak queue (KB) | smaller | **175.4** | 177.1 (+1.0%) | 177.1 (+1.0%) |
-| mean queue (KB) | smaller | 140.2 (+978%) | 54.2 (+317%) | **13.0** |
-| handler calls / MB |  | - | - | 188.7 |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | **672.1** | 700.9 (+4.3%) | 697.3 (+3.8%) | 725.2 (+7.9%) | 678.8 (+1.0%) | 750.4 (+12%) | 720.4 (+7.2%) | 734.6 (+9.3%) | 680.5 (+1.2%) |
+| FCT p99 (us) | smaller | 1883.9 (+11%) | 1905.5 (+12%) | 1915.3 (+13%) | 1946.8 (+15%) | 1810.7 (+6.5%) | 1944.3 (+14%) | **1699.4** | 1911.6 (+12%) | 1832.3 (+7.8%) |
+| JCT (us) | smaller | 2050.0 (+0.5%) | 2057.2 (+0.9%) | 2058.2 (+0.9%) | 2072.8 (+1.6%) | **2039.4** | 2069.8 (+1.5%) | 2045.8 (+0.3%) | 2295.4 (+13%) | 2210.5 (+8.4%) |
+| goodput (Gbit/s) | larger | 2815.4 (-0.5%) | 2805.5 (-0.9%) | 2804.2 (-0.9%) | 2784.4 (-1.6%) | **2830.0** | 2788.5 (-1.5%) | 2821.1 (-0.3%) | 2515.0 (-11%) | 2612.9 (-7.7%) |
+| Jain fairness | larger | 0.658 (-12%) | 0.742 (-1.1%) | 0.726 (-3.1%) | 0.727 (-3.1%) | 0.653 (-13%) | 0.583 (-22%) | 0.569 (-24%) | **0.750** | 0.586 (-22%) |
+| retransmitted (%) | smaller | 5.08 (+9.5%) | 4.86 (+4.7%) | **4.64** | 11.42 (+146%) | 5.61 (+21%) | 14.90 (+221%) | 14.06 (+203%) | 10.43 (+125%) | 11.34 (+145%) |
+| trims | smaller | 9002 (+10%) | 8607 (+5.5%) | **8161** | 20247 (+148%) | 9941 (+22%) | 26415 (+224%) | 24928 (+205%) | 18477 (+126%) | 20102 (+146%) |
+| peak queue (KB) | smaller | **175.4** | 177.1 (+1.0%) | 177.1 (+1.0%) | 177.2 (+1.0%) | **175.4** | 175.6 (+0.1%) | 176.1 (+0.4%) | **175.4** | 176.5 (+0.6%) |
+| mean queue (KB) | smaller | 140.2 (+978%) | 54.2 (+317%) | **13.0** | 72.9 (+461%) | 139.0 (+969%) | 106.8 (+721%) | 89.1 (+585%) | 48.5 (+273%) | 76.0 (+484%) |
+| handler calls / MB |  | - | - | 188.7 | 218.6 | 216.2 | 236.9 | 238.0 | 262.5 | 247.1 |
 
 ### mixed, job ai
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | **666.6** | 699.7 (+5.0%) | 695.1 (+4.3%) |
-| FCT p99 (us) | smaller | 1147.6 (+34%) | **857.4** | 1089.7 (+27%) |
-| JCT (us) | smaller | 1355.9 (+17%) | **1163.8** | 1204.5 (+3.5%) |
-| goodput (Gbit/s) | larger | 2971.6 (-14%) | **3464.7** | 3343.8 (-3.5%) |
-| Jain fairness | larger | 0.952 (-4.6%) | **0.998** | 0.996 (-0.2%) |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | 666.6 (+0.3%) | 699.7 (+5.2%) | 695.1 (+4.6%) | 723.2 (+8.8%) | 670.6 (+0.9%) | 746.3 (+12%) | 715.4 (+7.6%) | 729.3 (+9.7%) | **664.9** |
+| FCT p99 (us) | smaller | 1147.6 (+34%) | 857.4 (+0.5%) | 1089.7 (+28%) | **853.2** | 1101.9 (+29%) | 1571.5 (+84%) | 1091.9 (+28%) | 1447.1 (+70%) | 1729.4 (+103%) |
+| JCT (us) | smaller | 1355.9 (+27%) | 1163.8 (+9.1%) | 1204.5 (+13%) | **1067.2** | 1386.2 (+30%) | 1764.9 (+65%) | 1658.5 (+55%) | 1901.7 (+78%) | 2179.8 (+104%) |
+| goodput (Gbit/s) | larger | 2971.6 (-21%) | 3464.7 (-8.2%) | 3343.8 (-11%) | **3774.2** | 2906.8 (-23%) | 2282.2 (-40%) | 2437.9 (-35%) | 2118.9 (-44%) | 1847.5 (-51%) |
+| Jain fairness | larger | 0.952 (-4.6%) | **0.998** | 0.996 (-0.2%) | 0.997 (-0.1%) | 0.953 (-4.5%) | 0.975 (-2.3%) | 0.983 (-1.5%) | 0.987 (-1.1%) | 0.941 (-5.7%) |
 
 ### mixed, job bg
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | **1061.1** | 1370.6 (+29%) | 1327.2 (+25%) |
-| FCT p99 (us) | smaller | **1097.3** | 1408.1 (+28%) | 1390.3 (+27%) |
-| JCT (us) | smaller | **1097.3** | 1408.1 (+28%) | 1390.3 (+27%) |
-| goodput (Gbit/s) | larger | **1467.8** | 1143.8 (-22%) | 1158.9 (-21%) |
-| Jain fairness | larger | **1.000** | 0.995 (-0.4%) | 0.995 (-0.4%) |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | 1061.1 (+9.4%) | 1370.6 (+41%) | 1327.2 (+37%) | 1366.3 (+41%) | 1052.3 (+8.5%) | 1069.1 (+10%) | 1026.5 (+5.8%) | 1447.3 (+49%) | **970.3** |
+| FCT p99 (us) | smaller | 1097.3 (+1.6%) | 1408.1 (+30%) | 1390.3 (+29%) | 1440.8 (+33%) | 1089.9 (+0.9%) | 1151.1 (+6.6%) | **1080.1** | 1557.5 (+44%) | 1192.0 (+10%) |
+| JCT (us) | smaller | 1097.3 (+1.6%) | 1408.1 (+30%) | 1390.3 (+29%) | 1440.8 (+33%) | 1089.9 (+0.9%) | 1151.1 (+6.6%) | **1080.1** | 1557.5 (+44%) | 1192.0 (+10%) |
+| goodput (Gbit/s) | larger | 1467.8 (-1.6%) | 1143.8 (-23%) | 1158.9 (-22%) | 1118.0 (-25%) | 1477.8 (-0.9%) | 1399.2 (-6.2%) | **1491.1** | 1034.2 (-31%) | 1352.0 (-9.3%) |
+| Jain fairness | larger | **1.000** | 0.995 (-0.4%) | 0.995 (-0.4%) | 0.995 (-0.4%) | **1.000** | 0.976 (-2.4%) | 0.979 (-2.1%) | 0.997 (-0.3%) | 0.994 (-0.5%) |
 
 ### mixed, job storage
 
-| metric | better | nscc | dctcp | pcm_dctcp |
-|---|---|--:|--:|--:|
-| unfinished flows | 0 | 0.0 | 0.0 | 0.0 |
-| FCT p50 (us) | smaller | **1908.9** | 1936.9 (+1.5%) | 1954.5 (+2.4%) |
-| FCT p99 (us) | smaller | **2050.0** | 2057.2 (+0.4%) | 2058.2 (+0.4%) |
-| JCT (us) | smaller | **2050.0** | 2057.2 (+0.4%) | 2058.2 (+0.4%) |
-| goodput (Gbit/s) | larger | **65.5** | 65.2 (-0.3%) | 65.2 (-0.4%) |
-| Jain fairness | larger | **0.996** | 0.995 (-0.1%) | **0.996** |
+| metric | better | nscc | dctcp | pcm_dctcp | pcm_dctcp_a0 | pcm_nscc | pcm_swift | pcm_timely | pcm_dcqcn | pcm_bbr |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| unfinished flows | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| FCT p50 (us) | smaller | 1908.9 (+32%) | 1936.9 (+34%) | 1954.5 (+35%) | 1959.7 (+35%) | 1884.0 (+30%) | 1978.8 (+36%) | 1808.1 (+25%) | 1954.6 (+35%) | **1450.9** |
+| FCT p99 (us) | smaller | 2050.0 (+0.5%) | 2057.2 (+0.9%) | 2058.2 (+0.9%) | 2072.8 (+1.6%) | **2039.4** | 2069.8 (+1.5%) | 2045.8 (+0.3%) | 2295.4 (+13%) | 2193.4 (+7.6%) |
+| JCT (us) | smaller | 2050.0 (+0.5%) | 2057.2 (+0.9%) | 2058.2 (+0.9%) | 2072.8 (+1.6%) | **2039.4** | 2069.8 (+1.5%) | 2045.8 (+0.3%) | 2295.4 (+13%) | 2193.4 (+7.6%) |
+| goodput (Gbit/s) | larger | 65.5 (-0.5%) | 65.2 (-0.9%) | 65.2 (-0.9%) | 64.8 (-1.6%) | **65.8** | 64.8 (-1.5%) | 65.6 (-0.3%) | 58.5 (-11%) | 61.3 (-6.9%) |
+| Jain fairness | larger | **0.996** | 0.995 (-0.1%) | **0.996** | 0.993 (-0.3%) | 0.989 (-0.7%) | 0.805 (-19%) | 0.830 (-17%) | 0.988 (-0.8%) | 0.937 (-5.9%) |

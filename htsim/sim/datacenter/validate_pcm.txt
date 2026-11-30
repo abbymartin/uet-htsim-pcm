@@ -43,3 +43,38 @@ connection_matrices/incast.cm
 !Param -pcm ../pcm/algorithms/dctcp.yaml
 !Param -pcm_handler_time_ns 1100
 !tailFCT 2700
+connection_matrices/incast_128.cm
+!Experiment PCM NSCC 128 node incast
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 25000
+!Param -pcm ../pcm/algorithms/nscc.yaml
+!tailFCT 22100
+connection_matrices/incast_128.cm
+!Experiment PCM Swift 128 node incast
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 25000
+!Param -pcm ../pcm/algorithms/swift.yaml
+!tailFCT 22300
+connection_matrices/incast_128.cm
+!Experiment PCM TIMELY 128 node incast
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 25000
+!Param -pcm ../pcm/algorithms/timely.yaml
+!tailFCT 22200
+connection_matrices/incast_128.cm
+!Experiment PCM DCQCN 128 node incast
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 25000
+!Param -pcm ../pcm/algorithms/dcqcn.yaml
+!tailFCT 22400
+connection_matrices/incast_128.cm
+!Experiment PCM BBR 128 node incast
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 25000
+!Param -pcm ../pcm/algorithms/bbr.yaml
+!tailFCT 22250

@@ -23,11 +23,22 @@
      void advanceTicks(uint64_t ticks) {
          _now += ticks * 128000;
      }
+     // nscc.yaml with every parameter set to the values the tests were
+     // written for, so that tuning nscc.yaml doesn't break them.
+     static PcmSpec spec() {
+         PcmSpec s = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/nscc.yaml");
+         for (const char* p : {"P_MTU=4150", "P_MSS=4086", "P_TARGET_QDELAY=82",
+                               "P_INITIAL_BASE_RTT=110", "P_NETWORK_RTT=110",
+                               "P_MAX_CWND=262926", "P_ADJUST_BYTES=33200",
+                               "P_DELAY_ALPHA=0.0125", "P_GAMMA=0.8", "P_FAIR_GAIN=23873.7",
+                               "P_PROP_GAIN=203.7", "P_FAST_SCALE=0.29214", "P_FAST_DELAY=8",
+                               "P_QA_GATE=3", "P_QA_THRESHOLD=328", "P_ETA=716.211",
+                               "P_ADJUST_PERIOD=110"})
+             pcmOverrideParameter(s, p);
+         return s;
+     }
      explicit FakeNsccSender(int64_t cwnd)
-         : _ccc(std::make_shared<const PcmAlgorithm>(
-                    pcmLoadSpecFile(
-                        std::string(PCM_ALGORITHMS_DIR) + "/nscc.yaml")),
-                0),
+         : _ccc(std::make_shared<const PcmAlgorithm>(spec()), 0),
            _cwnd(cwnd) {}
 
      // ACK bytes are in 256-byte units in PCM spec mode.
@@ -89,10 +100,13 @@
 
  } // namespace
 
+ // nscc.yaml as shipped, without the tests' parameter values.
  TEST(PcmNsccTest, Loads) {
-     FakeNsccSender s(10 * kMtu);
-
-     EXPECT_FALSE(s.ccc().inError());
+     PcmCcc ccc(std::make_shared<const PcmAlgorithm>(
+                    pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/nscc.yaml")),
+                0);
+     EXPECT_FALSE(ccc.inError());
+     EXPECT_TRUE(ccc.algorithm().warnings().empty());
  }
 
  TEST(PcmNsccTest, CleanAcksIncreaseWindow) {

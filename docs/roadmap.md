@@ -15,13 +15,17 @@ Phases 2–4 of the project proposal. Phase 1 is described in
 Each algorithm is a YAML file plus a handler in `htsim/sim/pcm/algorithms/` (see
 "Adding an algorithm" in [AGENTS.md](../AGENTS.md)).
 
-| Algorithm | Main signals | Output | Check against | Needs first |
-|---|---|---|---|---|
-| NSCC (UET's default) | ECN, RTT, trims | window | built-in `-sender_cc_algo nscc` | — |
-| Swift | RTT | window; pacing below one packet | built-in Swift (`htsim_swift`); paper Fig. 6 | rate limiting, for small windows |
-| DCQCN | ECN | rate | published DCQCN behaviour | rate limiting; periodic timers |
-| TIMELY | RTT and its gradient | rate | published TIMELY behaviour | rate limiting; RTT EWMA (`uet_op_ewma`) |
-| BBR (if time permits) | ACK bytes over time, RTT | rate and window | published BBR behaviour | rate limiting |
+All five have a first version (`nscc`, `swift`, `timely`, `dcqcn`, `bbr`), in
+the evaluation ([pcm-results.md](pcm-results.md)) and in `validate_pcm.txt`.
+Until the sender can limit its rate, the rate algorithms set a window instead.
+
+| Algorithm | Main signals | Output | Check against | State | Still to do |
+|---|---|---|---|---|---|
+| NSCC (UET's default) | ECN, RTT, trims | window | built-in `-sender_cc_algo nscc` | within about 1% of built-in NSCC, except `alltoall` (+7%) | quick adaptation and time-triggered adjustments (see `nscc.cpp`) |
+| Swift | RTT | window; pacing below one packet | built-in Swift (`htsim_swift`); paper Fig. 6 | tuned for the evaluation network; unfair in large incasts | pacing below one packet (needs rate limiting) |
+| DCQCN | ECN | rate | published DCQCN behaviour | window from the rate; slowest, not tuned | tuning; rate limiting |
+| TIMELY | RTT and its gradient | rate | published TIMELY behaviour | window from the rate; tuned for the evaluation network; unfair in large incasts | rate limiting |
+| BBR | ACK bytes over time, RTT | rate and window | published BBR behaviour | window only | pacing (needs rate limiting) |
 
 Prerequisites, each its own commit:
 - **Rate limiting in the sender**, for `uet_set_send_rate()` (spec Table 3-119)

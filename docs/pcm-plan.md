@@ -216,7 +216,11 @@ a `UecPcmGroup` in `uec.cpp`:
 |---|---|
 | `constant` | A fixed window, like `-sender_cc_algo constant`. The smallest example. |
 | `dctcp_legacy` | A line-for-line port of htsim's built-in DCTCP (no α; cuts a third of the ACKed bytes per marked ACK). Native units. |
-| `dctcp` | DCTCP as Linux implements it. Once per window of data, α ← (1−g)·α + g·F, with F the fraction of packets ECN-marked or NACKed. The first mark in a window cuts it to cwnd·(1−α/2); unmarked ACKs add about one packet per RTT; a NACK halves it, at most once per window. Counts packets, so spec and native units behave the same. |
+| `dctcp` | DCTCP as Linux implements it. Once per window of data, α ← (1−g)·α + g·F, with F the fraction of packets ECN-marked or NACKed. The first mark in a window cuts it to cwnd·(1−α/2); unmarked ACKs add about one packet per RTT; a NACK halves it, at most once per window. α starts at `P_ALPHA_INIT` (1, as in Linux; 0 is faster for short flows, see [pcm-results.md](pcm-results.md)). Counts packets, so spec and native units behave the same. |
+
+Phase 2 added `nscc`, `swift`, `timely`, `dcqcn` and `bbr`; each `.cpp` file
+describes its algorithm and how it differs from the published one, and
+[roadmap.md](roadmap.md) lists their state.
 
 NACKs count in `dctcp`'s F and towards the end of its window because an early
 version, where they didn't, never ended windows in a 128-to-1 incast (almost

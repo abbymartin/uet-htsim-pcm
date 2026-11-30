@@ -20,11 +20,20 @@ constexpr uint64_t kCnpInterval = 391;
 
 class FakeDcqcnSender {
 public:
+    // dcqcn.yaml with every parameter set to the values the tests were
+    // written for, so that tuning dcqcn.yaml doesn't break them.
+    static PcmSpec spec() {
+        PcmSpec s = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/dcqcn.yaml");
+        for (const char* p : {"P_G=0.00390625", "P_UPDATE_PERIOD=430", "P_CNP_INTERVAL=391",
+                              "P_RECOVERY_THRESHOLD=5", "P_RAI=0.05", "P_RHAI=0.1",
+                              "P_MIN_RATE=0.02", "P_MIN_CWND=4150",
+                              "P_REFERENCE_CWND=262926"})
+            pcmOverrideParameter(s, p);
+        return s;
+    }
+
     explicit FakeDcqcnSender(int64_t initial_cwnd = kMaxCwnd)
-        : _ccc(std::make_shared<const PcmAlgorithm>(
-                pcmLoadSpecFile(
-                    std::string(PCM_ALGORITHMS_DIR) + "/dcqcn.yaml")),
-            0),
+        : _ccc(std::make_shared<const PcmAlgorithm>(spec()), 0),
         _cwnd(initial_cwnd) {}
 
     void advanceTicks(uint64_t ticks) {
@@ -105,10 +114,13 @@ private:
 
 } // namespace
 
+// dcqcn.yaml as shipped, without the tests' parameter values.
 TEST(PcmDcqcnTest, Loads) {
-    FakeDcqcnSender s;
-
-    EXPECT_FALSE(s.ccc().inError());
+    PcmCcc ccc(std::make_shared<const PcmAlgorithm>(
+                   pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/dcqcn.yaml")),
+               0);
+    EXPECT_FALSE(ccc.inError());
+    EXPECT_TRUE(ccc.algorithm().warnings().empty());
 }
 
 TEST(PcmDcqcnTest, EcnAckReducesCwnd) {

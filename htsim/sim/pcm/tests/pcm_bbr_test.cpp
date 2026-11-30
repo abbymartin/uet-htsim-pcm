@@ -15,10 +15,23 @@ constexpr int64_t kInitialCwnd = 49800;
 
 class FakeBbrSender {
 public:
+    // bbr.yaml with every parameter set to the values the tests were written
+    // for, so that tuning bbr.yaml doesn't break them.
+    static PcmSpec spec() {
+        PcmSpec s = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/bbr.yaml");
+        for (const char* p : {"P_MSS=4150", "P_MIN_CWND=4150", "P_MAX_CWND=262926",
+                              "P_INITIAL_CWND=49800", "P_SAMPLE_INTERVAL=156",
+                              "P_MIN_RTT_WINDOW=78125", "P_PROBE_RTT_DURATION=1563",
+                              "P_STARTUP_GAIN=2.0", "P_CWND_GAIN=2.0",
+                              "P_FULL_BW_THRESHOLD=1.25", "P_FULL_BW_ROUNDS=3",
+                              "P_PROBE_UP_GAIN=1.25", "P_PROBE_DOWN_GAIN=0.75",
+                              "P_NACK_REDUCTION=0.5"})
+            pcmOverrideParameter(s, p);
+        return s;
+    }
+
     explicit FakeBbrSender(int64_t cwnd = kInitialCwnd)
-        : _ccc(std::make_shared<const PcmAlgorithm>(
-            pcmLoadSpecFile(
-                std::string(PCM_ALGORITHMS_DIR) + "/bbr.yaml")), 0),
+        : _ccc(std::make_shared<const PcmAlgorithm>(spec()), 0),
           _cwnd(cwnd) {}
 
     void advanceTicks(uint64_t ticks) {
@@ -97,10 +110,13 @@ private:
 
 } // namespace
 
+// bbr.yaml as shipped, without the tests' parameter values.
 TEST(PcmBbrTest, Loads) {
-    FakeBbrSender s;
-
-    EXPECT_FALSE(s.ccc().inError());
+    PcmCcc ccc(std::make_shared<const PcmAlgorithm>(
+                   pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/bbr.yaml")),
+               0);
+    EXPECT_FALSE(ccc.inError());
+    EXPECT_TRUE(ccc.algorithm().warnings().empty());
 }
 
 TEST(PcmBbrTest, StartsWithValidCwnd) {

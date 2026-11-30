@@ -2,6 +2,9 @@
 //
 // DCTCP (Alizadeh et al., SIGCOMM 2010), in the form Linux implements it.
 //
+// - alpha starts at P_ALPHA_INIT: 1 by default, as in Linux, so the first ECN
+//   mark halves the window, and short flows (a few RTTs) never grow it back.
+//   0 is faster for short flows and trims more in incasts.
 // - alpha estimates the fraction of packets that see congestion. Once per
 //   window of data (about one RTT), with F the fraction of that window's
 //   packets that were ECN-marked:
@@ -32,6 +35,7 @@ PCM_VARIABLE(V_WIN_SEEN);
 PCM_VARIABLE(V_WIN_MARKED);
 PCM_VARIABLE(V_CUT);
 PCM_PARAMETER_FLOAT(P_G);
+PCM_PARAMETER_FLOAT(P_ALPHA_INIT);
 PCM_PARAMETER_UINT(P_MTU);
 
 PCM_HANDLER(dctcp) {
@@ -47,6 +51,11 @@ PCM_HANDLER(dctcp) {
     uet_get_variable_uint(V_WIN_SEEN, &seen);      // packets ACKed or NACKed
     uet_get_variable_uint(V_WIN_MARKED, &marked);  // ... of which ECN-marked or NACKed
     uet_get_variable_uint(V_CUT, &cut);
+
+    // A YAML initial_value can't name a parameter, so V_ALPHA starts below 0
+    // and takes P_ALPHA_INIT here; -pcm_param can then change it.
+    if (alpha < 0)
+        alpha = P_ALPHA_INIT;
 
     // An observation window is cwnd's worth of packets, fixed when it starts.
     if (target == 0)

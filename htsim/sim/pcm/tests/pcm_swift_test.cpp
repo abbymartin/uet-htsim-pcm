@@ -13,13 +13,23 @@ namespace {
 constexpr int64_t kMtu = 4150;
 constexpr int64_t kMaxCwnd = 262926;
 
+// swift.yaml with every parameter set to the values the tests were written
+// for (Swift paper's delays), so that tuning swift.yaml doesn't break them.
+// Target delay: 156 + 4 * 23.85 ticks, plus flow scaling of up to 781.
+PcmSpec swiftSpec() {
+    PcmSpec spec = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/swift.yaml");
+    for (const char* p : {"P_MSS=4150", "P_MIN_CWND=4150", "P_MAX_CWND=262926",
+                          "P_INITIAL_CWND=49800", "P_BASE_DELAY=156", "P_FS_RANGE=781",
+                          "P_HOP_DELAY=23.85", "P_HOP_COUNT=4", "P_AI=1.0",
+                          "P_BETA=0.8", "P_MAX_MDF=0.5"})
+        pcmOverrideParameter(spec, p);
+    return spec;
+}
+
 class FakeSwiftSender {
 public:
     explicit FakeSwiftSender(int64_t cwnd = 12 * kMtu)
-        : _ccc(std::make_shared<const PcmAlgorithm>(
-                   pcmLoadSpecFile(
-                       std::string(PCM_ALGORITHMS_DIR) + "/swift.yaml")),
-               0),
+        : _ccc(std::make_shared<const PcmAlgorithm>(swiftSpec()), 0),
           _cwnd(cwnd) {}
 
     void advanceTicks(uint64_t ticks) {
@@ -72,9 +82,13 @@ private:
 
 } // namespace
 
+// swift.yaml as shipped, without the tests' parameter values.
 TEST(PcmSwiftTest, Loads) {
-    FakeSwiftSender s;
-    EXPECT_FALSE(s.ccc().inError());
+    PcmCcc ccc(std::make_shared<const PcmAlgorithm>(
+                   pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/swift.yaml")),
+               0);
+    EXPECT_FALSE(ccc.inError());
+    EXPECT_TRUE(ccc.algorithm().warnings().empty());
 }
 
 TEST(PcmSwiftTest, LowRttIncreasesCwnd) {

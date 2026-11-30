@@ -11,7 +11,7 @@ It covers phase 3 (scenarios) and the first part of phase 4 (metrics) of
 Build first (see [AGENTS.md](../AGENTS.md)). Then, from `htsim/sim/datacenter/`:
 
 ```bash
-./pcm_eval.py                                   # all scenarios, 3 algorithms, seeds 1,2,3
+./pcm_eval.py                                   # all scenarios, 9 algorithms, seeds 1,2,3
 ./pcm_eval.py --scenarios incast_8,mixed --seeds 1
 ./pcm_eval.py --algo dctcp='-sender_cc_algo dctcp' \
               --algo pcm_dctcp='-pcm ../pcm/algorithms/dctcp.yaml'
@@ -22,11 +22,16 @@ Build first (see [AGENTS.md](../AGENTS.md)). Then, from `htsim/sim/datacenter/`:
 ```
 
 - Each `--algo NAME=OPTIONS` gives `htsim_uec` options. The first `--algo`
-  replaces the default set: `nscc`, `dctcp` (built-in) and `pcm_dctcp`.
+  replaces the default set: `nscc` and `dctcp` (built-in), and the PCM
+  algorithms `pcm_dctcp`, `pcm_dctcp_a0` (DCTCP with `alpha` starting at 0,
+  tuned; `pcm_dctcp` starts at 1, as in Linux), `pcm_nscc`, `pcm_swift`,
+  `pcm_timely`, `pcm_dcqcn` and `pcm_bbr`.
+- To try other parameter values, add `-pcm_param NAME=VALUE` to an algorithm's
+  options, e.g. `--algo t250='-pcm ../pcm/algorithms/timely.yaml -pcm_param P_T_HIGH=250'`.
 - Paths in the options are relative to `datacenter/`.
 - The script adds `-sender_cc_only`, `-tm`, `-end`, `-seed`, `-o` and the
   queue-logging options. Do not give them in `--algo`.
-- The full default set (54 runs) takes about one minute on many cores.
+- The full default set (162 runs) takes a few minutes on many cores.
   `--jobs N` sets the number of parallel runs.
 - `--no-queues` skips queue logging. Then the `q_*` metrics are empty.
 
@@ -101,9 +106,21 @@ start at time 0. The base RTT is 14 µs. The starting window is 257 KB
 | `mixed` | Job `ai`: all-to-all in 4 groups of 16 hosts, 512 KB for each pair. Job `storage`: 16 hosts send 1 MB each to one `ai` host. Job `bg`: 48 hosts each send 4 MB to a different `ai` host. | An AI job that shares links with storage and background traffic. Each job is a PCM flow group, so you can give each one its own algorithm with `-pcm_ccc`. |
 
 All flows are larger than the starting window, so the congestion control can
-change how they send. In each scenario, the three default algorithms give
-different results. (With 128 KB flows, the all-to-all finished in the first
+change how they send. (With 128 KB flows, the all-to-all finished in the first
 window, and all algorithms gave the same result.)
+
+**`alltoall` says little about the congestion control.** Built-in DCTCP,
+`pcm_dctcp_a0` and a fixed window that never changes (`constant.yaml`) give
+exactly the same run there: the same finish times and the same trims. The
+likely reason: each host starts 15 flows at once, with a 257 KB window each,
+so about 3.8 MB waits to leave its 100 Gbit/s link. Packets leave the host one
+after the other at link speed, whatever the windows are. A window cut changes
+this only if the 15 flows together hold less than one BDP, about 3 packets per
+flow. Algorithms that cut that far (BBR, Swift) get different results; the
+others tie. So a tie or a small difference in the `alltoall` table does not
+mean that two algorithms are equally good. A scenario with fewer flows at once
+for each sender (staggered starts, or steps chained with `trigger`) would fix
+this.
 
 In each PCM flow group, each pair of hosts has only one flow. Thus each flow
 has its own CCC, and the built-in algorithms (which ignore `ccc`) see the same

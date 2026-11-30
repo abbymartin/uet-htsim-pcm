@@ -9,16 +9,26 @@
 
 namespace {
 
-constexpr int64_t kMtu = 4150;  // dctcp.yaml's P_MTU
+// The tests set every parameter their numbers depend on, so that changing the
+// values in dctcp.yaml (tuning) doesn't break them.
+constexpr int64_t kMtu = 4150;
+
+// dctcp.yaml with P_MTU = kMtu, P_G = 1/16 and the given starting alpha.
+PcmSpec dctcpSpec(double alpha_init) {
+    PcmSpec spec = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/dctcp.yaml");
+    pcmOverrideParameter(spec, "P_MTU=" + std::to_string(kMtu));
+    pcmOverrideParameter(spec, "P_G=0.0625");
+    pcmOverrideParameter(spec, "P_ALPHA_INIT=" + std::to_string(alpha_init));
+    return spec;
+}
 
 // Stands in for the sender: passes ACKs and NACKs to the CCC with the current
-// window, and takes the window the handler sets, as UecSrc does.
+// window, and takes the window the handler sets, as UecSrc does. alpha starts
+// at 1 by default, as in Linux, so that the first mark halves the window.
 class FakeSender {
 public:
-    explicit FakeSender(int64_t cwnd)
-        : _ccc(std::make_shared<const PcmAlgorithm>(
-                   pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/dctcp.yaml")),
-               0),
+    explicit FakeSender(int64_t cwnd, double alpha_init = 1.0)
+        : _ccc(std::make_shared<const PcmAlgorithm>(dctcpSpec(alpha_init)), 0),
           _cwnd(cwnd) {}
 
     void ack(int64_t packets, bool ecn) {
@@ -48,11 +58,32 @@ private:
 
 }  // namespace
 
+// dctcp.yaml as shipped, without the tests' parameter values.
 TEST(PcmDctcpTest, Loads) {
-    FakeSender s(10 * kMtu);
-    EXPECT_FALSE(s.ccc().inError());
-    EXPECT_TRUE(s.ccc().algorithm().warnings().empty());
-    EXPECT_DOUBLE_EQ(s.alpha(), 1.0);
+    PcmCcc ccc(std::make_shared<const PcmAlgorithm>(
+                   pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/dctcp.yaml")),
+               0);
+    EXPECT_FALSE(ccc.inError());
+    EXPECT_TRUE(ccc.algorithm().warnings().empty());
+}
+
+// alpha takes P_ALPHA_INIT on the first call.
+TEST(PcmDctcpTest, AlphaStartsAtParameter) {
+    FakeSender s(10 * kMtu, 0.25);
+    s.ack(1, false);
+    EXPECT_DOUBLE_EQ(s.alpha(), 0.25);
+}
+
+// With alpha starting at 0, the first marks don't cut the window; alpha grows
+// at the end of the window, and the next window's first mark cuts by alpha / 2.
+TEST(PcmDctcpTest, AlphaZeroDoesNotCutAtFirst) {
+    FakeSender s(10 * kMtu, 0.0);
+    for (int i = 0; i < 10; i++)
+        s.ack(1, true);  // every packet marked: F = 1
+    EXPECT_EQ(s.cwnd(), 10 * kMtu);
+    EXPECT_DOUBLE_EQ(s.alpha(), 0.0625);
+    s.ack(1, true);
+    EXPECT_EQ(s.cwnd(), int64_t(10.0 * kMtu * (1 - 0.0625 / 2)));
 }
 
 // A window without marks: alpha decays by (1 - g), and the window grows by

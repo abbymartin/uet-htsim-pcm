@@ -30,7 +30,8 @@ control:
     initial_value: 0
 
 variable:
-  - {macro: V_ALPHA, dtype: float, initial_value: 1.0}  # as in Linux
+  # Below 0 until the first call, which sets it to P_ALPHA_INIT.
+  - {macro: V_ALPHA, dtype: float, initial_value: -1.0}
   - {macro: V_WIN_TARGET, dtype: uint, initial_value: 0}  # packets in this window
   - {macro: V_WIN_SEEN, dtype: uint, initial_value: 0}    # ACKed or NACKed so far
   - {macro: V_WIN_MARKED, dtype: uint, initial_value: 0}  # ECN-marked or NACKed
@@ -41,6 +42,15 @@ parameter:
     dtype: float
     value: 0.0625
     description: "Weight of the newest window in alpha (1/16)"
+  - macro: P_ALPHA_INIT
+    dtype: float
+    value: 1.0
+    description: >-
+      alpha at the start of a flow. 1.0 as in Linux: the first ECN mark halves
+      the window. With 0 (tuned, -pcm_param P_ALPHA_INIT=0), the first marks
+      do not cut it until alpha has grown: short flows are much faster (2 MB
+      permutation: 215 us against 449 us), for more trims in incasts (see
+      docs/pcm-results.md, pcm_dctcp_a0).
   - macro: P_MTU
     dtype: uint
     value: 4150
