@@ -63,7 +63,14 @@ connection_matrices/incast_128.cm
 !Param -sender_cc_only
 !Param -end 25000
 !Param -pcm ../pcm/algorithms/timely.yaml
-!tailFCT 22200
+!tailFCT 22100
+connection_matrices/incast.cm
+!Experiment PCM TIMELY small 16 node incast
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 3000
+!Param -pcm ../pcm/algorithms/timely.yaml
+!tailFCT 2770
 connection_matrices/incast_128.cm
 !Experiment PCM DCQCN 128 node incast
 !Binary ./htsim_uec

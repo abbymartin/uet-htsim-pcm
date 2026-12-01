@@ -437,6 +437,5 @@ and code comment.
 | 10 | `d7ad526` | asynchronous handler calls |
 | 11 | this commit | `validate_pcm.txt` in `commit_check.sh`; docs consolidated |
 
-**Later:** per-NIC global variables; rate limiting in the sender
-(`uet_set_send_rate`, for DCQCN, TIMELY and Swift); NSCC and Swift on PCM;
-`uet_rx_ack_svc`; an event-drop model. See [roadmap.md](roadmap.md).
+**Later:** per-NIC global variables; `uet_rx_ack_svc`; an event-drop model.
+See [roadmap.md](roadmap.md).

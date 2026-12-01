@@ -85,10 +85,20 @@ Using binary: ./htsim_uec
 Experiment: PCM TIMELY 128 node incast 
 ==========================================
 Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/timely.yaml 
-[PASS] Tail FCT 21150.3 us below the target of 22200 us
+[PASS] Tail FCT 21019.7 us below the target of 22100 us
 [PASS] Connection count 127
-FCT Spread 2103.02 -> 21150.3 ratio 10.057108348945802
-Summary: PCM: CCCs: 127 Events: 308771 Calls: 154339 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 153068 RequestsWhileBusy: 0 Errors: 0
+FCT Spread 1686.9 -> 21019.7 ratio 12.460548935917956
+Summary: PCM: CCCs: 127 Events: 233931 Calls: 116198 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 0 RateUpdates: 102705 RequestsWhileBusy: 0 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM TIMELY small 16 node incast 
+==========================================
+Running ./htsim_uec -tm connection_matrices/incast.cm -sender_cc_only -end 3000 -pcm ../pcm/algorithms/timely.yaml 
+[PASS] Tail FCT 2634.92 us below the target of 2770 us
+[PASS] Connection count 15
+FCT Spread 394.839 -> 2634.92 ratio 6.673403589817622
+Summary: PCM: CCCs: 15 Events: 23030 Calls: 10733 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 0 RateUpdates: 9561 RequestsWhileBusy: 0 Errors: 0
 Using binary: ./htsim_uec
 
 
