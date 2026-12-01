@@ -1,7 +1,7 @@
 // -*- c-basic-offset: 4; indent-tabs-mode: nil -*-
 // PCM NSCC: closer approximation to UecSrc's built-in sender-side NSCC.
-// Not exact: PCM lacks an ACK RTT-valid bit and this handler does not model
-// quick-adaptation intervals or time-triggered fulfill/eta adjustments.
+// Not exact: this handler does not model quick-adaptation intervals or
+// time-triggered fulfill/eta adjustments.
 #include "uet_pcm.h"
 #include <algorithm>
 #include <limits>
@@ -12,6 +12,7 @@ PCM_SIGNAL(T_ACK);
 PCM_SIGNAL(S_ACK_BYTES);
 PCM_SIGNAL(S_ACK_ECN);
 PCM_SIGNAL(S_ACK_RTT);
+PCM_SIGNAL(S_ACK_RTT_SUM);
 PCM_SIGNAL(T_NACK);
 PCM_SIGNAL(S_NACK_BYTES);
 PCM_SIGNAL(S_NACK_RTT);
@@ -33,6 +34,7 @@ PCM_VARIABLE(V_TRIGGER_QA);
 PCM_VARIABLE(V_BYTES_IGNORED);
 PCM_VARIABLE(V_BYTES_TO_IGNORE);
 PCM_VARIABLE(V_LAST_ADJUST_TIME);
+PCM_VARIABLE(V_ACK_RTT_SUM);
 PCM_PARAMETER_UINT(P_MTU);
 PCM_PARAMETER_UINT(P_MSS);
 PCM_PARAMETER_UINT(P_TARGET_QDELAY);
@@ -195,10 +197,13 @@ PCM_HANDLER(nscc) {
     if (fired & T_ACK) {
         const double acked = std::max(0.0, double(uet_signal_get(S_ACK_BYTES)));
         const bool ecn = uet_signal_get(S_ACK_ECN) != 0;
-        const uet_int_t sample = uet_signal_get(S_ACK_RTT);
-        // The LAST signal can be stale when this ACK had no valid RTT sample.
-        // Repeated equal samples are legitimate, so do not compare to last RTT.
-        // Exact parity requires an explicit RTT-valid signal from the sender.
+        // The sender reports an RTT only when the sample is valid, so S_ACK_RTT
+        // can be stale; its running sum changes only with a new sample.
+        uet_uint_t rtt_sum_seen;
+        uet_get_variable_uint(V_ACK_RTT_SUM, &rtt_sum_seen);
+        const uet_uint_t rtt_sum = uet_uint_t(uet_signal_get(S_ACK_RTT_SUM));
+        const uet_int_t sample = rtt_sum != rtt_sum_seen ? uet_signal_get(S_ACK_RTT) : 0;
+        uet_set_variable_uint(V_ACK_RTT_SUM, rtt_sum);
         if (sample > 0) {
             const uet_uint_t raw_rtt = uet_uint_t(sample);
             if (raw_rtt < base_rtt)

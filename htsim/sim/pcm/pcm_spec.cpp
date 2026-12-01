@@ -414,15 +414,16 @@ PcmControlSpec parseControl(const Parser& p, const YAML::Node& n) {
     // signal in Table 3-109 for the same quantity, so we use those signal names
     // as control names, e.g. uet_set_cwnd() sets the control uet_tx_cwnd.
     // See docs/pcm-plan.md §7.
-    static const std::set<std::string> supported = {"uet_tx_cwnd"};
-    static const std::set<std::string> later = {"uet_tx_send_rate", "uet_tx_ack_per_packet",
-                                                "uet_rx_ack_gen_bytes", "uet_rx_ack_gen_timer",
+    static const std::set<std::string> supported = {"uet_tx_cwnd", "uet_tx_send_rate",
+                                                    "uet_tx_ack_per_packet"};
+    static const std::set<std::string> later = {"uet_rx_ack_gen_bytes", "uet_rx_ack_gen_timer",
                                                 "uet_rx_cwnd_penalty"};
+    const std::string list = "uet_tx_cwnd, uet_tx_send_rate, uet_tx_ack_per_packet";
     if (later.count(c.name))
         p.fail(name, "control '" + c.name + "' is an optional control in the spec but is "
-                     "not supported by this simulator yet; only uet_tx_cwnd is supported");
+                     "not supported by this simulator yet (supported: " + list + ")");
     if (!supported.count(c.name))
-        p.fail(name, "unknown control '" + c.name + "' (supported: uet_tx_cwnd)");
+        p.fail(name, "unknown control '" + c.name + "' (supported: " + list + ")");
     what = "control '" + c.name + "'";
 
     // The spec's YAML format requires a `macro` for each control, but the

@@ -91,6 +91,14 @@ int uet_trigger_drop_mask(uint32_t* trigger_mask);
 // invalid operation (docs/pcm-plan.md §7).
 int uet_set_cwnd(unsigned int value);
 
+// Set the send rate in 128 MiB/s (bytes/s with -pcm_units native). Needs a
+// uet_tx_send_rate control; 0 is invalid (docs/pcm-plan.md §7 items 29-31).
+int uet_set_send_rate(unsigned int value);
+
+// Nonzero: every packet the CCC sends asks the target for an ACK. Needs a
+// uet_tx_ack_per_packet control (docs/pcm-plan.md §7 item 32).
+int uet_set_ack_per_packet(unsigned int value);
+
 // --- Variables (§3.6.18.6.2) -------------------------------------------------
 //
 // Local variables keep their values between invocations. The function must

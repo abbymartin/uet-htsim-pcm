@@ -428,8 +428,8 @@ TEST(PcmSpecTest, RejectsBadTriggers) {
 TEST(PcmSpecTest, RejectsBadControls) {
     EXPECT_THAT(errorOf(kHeader + kAckSignal + R"(
 control:
-  - name: uet_tx_send_rate
-    macro: C_RATE
+  - name: uet_rx_ack_gen_bytes
+    macro: C_ACK
     initial_value: 0
 )"), HasSubstr("not supported by this simulator yet"));
 

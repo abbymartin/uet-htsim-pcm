@@ -130,8 +130,16 @@ Things that catch people out:
 - Macros (`T_ACK`, `P_Y`, ...) only work inside a running handler.
 - Signals accumulate forever (a SUM is a running total): keep the previous value
   in a variable and subtract it, or reset with `uet_signal_set()`.
+- The sender reports `uet_rx_ack_rtt` only when the sample is valid (not for
+  most retransmitted packets), so a `uet_op_last` value can be stale. Add a
+  second entry for the signal with `uet_op_sum`: it changes only when a new
+  sample arrives (see `timely.cpp`).
 - Triggers come only from the YAML file; handlers can't change them.
 - A `uet_tx_cwnd` control with `initial_value: 0` keeps the simulator's starting
   window.
+- Rates (`uet_set_send_rate`, a `uet_tx_send_rate` control) are in 128 MiB/s by
+  default and bytes/s in native units, so a nonzero `initial_value` means very
+  different rates in the two. `initial_value: 0` means no limit; a rate of 0
+  set by the handler is an error.
 - Invalid API use (wrong variable type, a window of 0, ...) puts the flow's CCC
   into the ERROR state: it stops sending and a message is printed.

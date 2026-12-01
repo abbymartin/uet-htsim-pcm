@@ -21,6 +21,9 @@ signal:
   - name: uet_rx_ack_rtt
     macro: S_ACK_RTT
     accumulator: uet_op_last
+  - name: uet_rx_ack_rtt  # changes only with a new sample
+    macro: S_ACK_RTT_SUM
+    accumulator: uet_op_sum
   - name: uet_rx_nack
     macro: T_NACK
     accumulator: uet_op_sum
@@ -62,6 +65,7 @@ variable:
   - {macro: V_BYTES_IGNORED, dtype: uint, initial_value: 0}
   - {macro: V_BYTES_TO_IGNORE, dtype: uint, initial_value: 0}
   - {macro: V_LAST_ADJUST_TIME, dtype: uint, initial_value: 0}
+  - {macro: V_ACK_RTT_SUM, dtype: uint, initial_value: 0}  # S_ACK_RTT_SUM at the last sample
 parameter:
   - {macro: P_MTU, dtype: uint, value: 4150}
   - {macro: P_MSS, dtype: uint, value: 4086} # MTU - 64-byte header

@@ -54,18 +54,22 @@ simtime_picosec UecSrc::_pcm_handler_time = 0;
 
 namespace {
 
-// Delivers the timer events a CCC asks for. Not traffic: these events don't
-// keep the simulation running on their own, so a periodic PCM timer can't keep
-// a finished simulation going.
+// Delivers the timer events a CCC asks for. Not traffic by default: these
+// events don't keep the simulation running on their own, so a periodic PCM
+// timer can't keep a finished simulation going. The pacer's timer is traffic:
+// it only runs while a packet waits, and EventList drops non-traffic events
+// when no traffic is pending.
 class UecPcmTimer : public EventSource {
 public:
-    UecPcmTimer(EventList& eventlist, std::function<void()> on_timer)
-        : EventSource(eventlist, "uecPcmTimer"), _on_timer(std::move(on_timer)) {}
+    UecPcmTimer(EventList& eventlist, std::function<void()> on_timer, bool traffic = false)
+        : EventSource(eventlist, "uecPcmTimer"), _on_timer(std::move(on_timer)),
+          _traffic(traffic) {}
     void doNextEvent() override { _on_timer(); }
-    bool isTraffic() override { return false; }
+    bool isTraffic() override { return _traffic; }
 
 private:
     std::function<void()> _on_timer;
+    bool _traffic;
 };
 
 // The signals the sender reports, looked up once.
@@ -88,6 +92,7 @@ struct PcmSenderSignals {
     const PcmSignalInfo* tx_cwnd = pcmFindSignal("uet_tx_cwnd");
     const PcmSignalInfo* tx_inflight_bytes = pcmFindSignal("uet_tx_inflight_bytes");
     const PcmSignalInfo* tx_backlog_bytes = pcmFindSignal("uet_tx_backlog_bytes");
+    const PcmSignalInfo* tx_send_rate = pcmFindSignal("uet_tx_send_rate");
 };
 
 const PcmSenderSignals& pcmSig() {
@@ -107,6 +112,70 @@ void pcmConnectTimer(PcmCcc& ccc, EventSource* timer, simtime_picosec now) {
 }
 
 }  // namespace
+
+// Spaces a CCC's packets to its send rate (docs/pcm-plan.md §4.6, §7 item 31).
+class UecPcmPacer {
+public:
+    // `wake` is called when a blocked packet may go.
+    UecPcmPacer(EventList& eventlist, std::function<void()> wake)
+        : _wake(std::move(wake)), _timer(eventlist, [this] { onTimer(); }, true) {}
+
+    // Bytes per second; empty means no limit. May move a wake-up earlier.
+    void setRate(std::optional<uint64_t> rate, simtime_picosec now) {
+        _rate = rate;
+        update();
+        if (_wake_at && _next < *_wake_at)
+            scheduleWake(std::max(_next, now));
+    }
+
+    // True if a packet may go now; otherwise schedules a wake-up.
+    bool allows(simtime_picosec now) {
+        if (now >= _next)
+            return true;
+        if (!_wake_at || _next < *_wake_at)
+            scheduleWake(_next);
+        return false;
+    }
+
+    // A packet of `bytes` left now.
+    void sent(simtime_picosec now, mem_b bytes) {
+        _last_sent = now;
+        _last_bytes = bytes;
+        update();
+    }
+
+    bool wakePending() const { return _wake_at.has_value(); }
+
+private:
+    void update() {
+        if (!_rate || _last_bytes == 0) {
+            _next = 0;
+            return;
+        }
+        _next = _last_sent + simtime_picosec(uint64_t(_last_bytes) * 1000000000000ULL / *_rate);
+    }
+
+    void scheduleWake(simtime_picosec when) {
+        _wake_at = when;
+        EventList::sourceIsPending(_timer, when);
+    }
+
+    // Ignore wake-ups replaced by an earlier one.
+    void onTimer() {
+        if (!_wake_at || *_wake_at != _timer.eventlist().now())
+            return;
+        _wake_at.reset();
+        _wake();
+    }
+
+    std::function<void()> _wake;
+    UecPcmTimer _timer;
+    std::optional<uint64_t> _rate;
+    simtime_picosec _last_sent = 0;
+    mem_b _last_bytes = 0;
+    simtime_picosec _next = 0;  // earliest time the next packet may leave
+    std::optional<simtime_picosec> _wake_at;
+};
 
 // A PCM flow group (docs/pcm-plan.md §4.5): the flows with the same group name,
 // source NIC and destination NIC. They share one CCC and one window: a member
@@ -130,8 +199,13 @@ public:
             _cwnd = (_ccc->cwnd() && *_ccc->cwnd() != 0) ? mem_b(*_ccc->cwnd()) : src._cwnd;
             _timer = new UecPcmTimer(*_eventlist, [this] { onTimer(); });
             pcmConnectTimer(*_ccc, _timer, _eventlist->now());
+            if (_algo->rateControl()) {
+                _pacer = new UecPcmPacer(*_eventlist, [this] { kick(); });
+                _pacer->setRate(_ccc->sendRate(), _eventlist->now());
+            }
         }
         src._pcm = _ccc;
+        src._pcm_pacer = _pacer;
         src._cwnd = _cwnd;
     }
 
@@ -183,11 +257,16 @@ public:
 
     void onTimer() {
         const uint64_t cwnd_updates = _ccc->counters().cwnd_updates;
+        const uint64_t rate_updates = _ccc->counters().rate_updates;
         _ccc->onTimer(_eventlist->now());
-        if (_ccc->counters().cwnd_updates != cwnd_updates) {
+        const bool cwnd_changed = _ccc->counters().cwnd_updates != cwnd_updates;
+        const bool rate_changed = _ccc->counters().rate_updates != rate_updates;
+        if (cwnd_changed)
             setCwnd(mem_b(*_ccc->cwnd()));
+        if (rate_changed)
+            _pacer->setRate(_ccc->sendRate(), _eventlist->now());
+        if (cwnd_changed || rate_changed)
             kick();
-        }
     }
 
     const std::string& name() const { return _name; }
@@ -199,6 +278,7 @@ private:
     PcmCcc* _ccc = nullptr;
     EventList* _eventlist = nullptr;
     EventSource* _timer = nullptr;
+    UecPcmPacer* _pacer = nullptr;  // only if the algorithm has a send rate control
     mem_b _cwnd = 0;
     size_t _next = 0;
     bool _kicking = false;
@@ -225,6 +305,10 @@ std::string pcmFlowStats(const PcmCcc* c, const UecPcmGroup* group) {
            " pcm_deadline_calls " + std::to_string(k.deadline_invocations) +
            " pcm_timer_events " + std::to_string(k.timer_events) +
            " pcm_cwnd_updates " + std::to_string(k.cwnd_updates) +
+           // Only for algorithms with a rate control.
+           (c->algorithm().rateControl()
+                ? " pcm_rate_updates " + std::to_string(k.rate_updates)
+                : std::string()) +
            " pcm_requests_while_busy " + std::to_string(k.requests_while_busy) +
            " pcm_error " + (c->inError() ? "1" : "0");
 }
@@ -266,6 +350,10 @@ void UecSrc::pcmStart() {
         _cwnd = mem_b(*_pcm->cwnd());
     _pcm_timer = new UecPcmTimer(eventlist(), [this] { pcmTimer(); });
     pcmConnectTimer(*_pcm, _pcm_timer, eventlist().now());
+    if (_pcm_algorithm->rateControl()) {
+        _pcm_pacer = new UecPcmPacer(eventlist(), [this] { sendIfPermitted(); });
+        _pcm_pacer->setRate(_pcm->sendRate(), eventlist().now());
+    }
 }
 
 void UecSrc::pcmEvent(std::vector<PcmSignalUpdate>& updates) {
@@ -278,10 +366,14 @@ void UecSrc::pcmEvent(std::vector<PcmSignalUpdate>& updates) {
     updates.push_back(pcmUpdate(s.tx_inflight_bytes, windowInFlight()));
     updates.push_back(pcmUpdate(s.tx_backlog_bytes,
                                 _pcm_group ? _pcm_group->backlog() : _backlog + _rtx_backlog));
+    // 0 means no limit. Only for algorithms with a rate control.
+    if (_pcm_pacer)
+        updates.push_back(pcmUpdate(s.tx_send_rate, int64_t(_pcm->sendRate().value_or(0))));
     for (auto& u : updates)
         u.value = pcmToSignalUnits(u.signal->unit, u.value, _pcm->units());
 
     const uint64_t cwnd_updates = _pcm->counters().cwnd_updates;
+    const uint64_t rate_updates = _pcm->counters().rate_updates;
     _pcm->onEvent(updates, eventlist().now());
     if (_pcm->counters().cwnd_updates != cwnd_updates) {
         if (_pcm_group)
@@ -289,13 +381,21 @@ void UecSrc::pcmEvent(std::vector<PcmSignalUpdate>& updates) {
         else
             _cwnd = mem_b(*_pcm->cwnd());
     }
+    if (_pcm->counters().rate_updates != rate_updates)
+        _pcm_pacer->setRate(_pcm->sendRate(), eventlist().now());
 }
 
 void UecSrc::pcmTimer() {
     const uint64_t cwnd_updates = _pcm->counters().cwnd_updates;
+    const uint64_t rate_updates = _pcm->counters().rate_updates;
     _pcm->onTimer(eventlist().now());
-    if (_pcm->counters().cwnd_updates != cwnd_updates) {
+    const bool cwnd_changed = _pcm->counters().cwnd_updates != cwnd_updates;
+    const bool rate_changed = _pcm->counters().rate_updates != rate_updates;
+    if (cwnd_changed)
         _cwnd = mem_b(*_pcm->cwnd());
+    if (rate_changed)
+        _pcm_pacer->setRate(_pcm->sendRate(), eventlist().now());
+    if (cwnd_changed || rate_changed) {
         sendIfPermitted();
     }
 }
@@ -1416,6 +1516,9 @@ bool UecSrc::can_send_NSCC(mem_b pkt_size) {
     // A CCC in the ERROR state admits no new packets (§3.6.18.7.2.1).
     if (_pcm && _pcm->inError())
         return false;
+    // The send rate applies in tandem with the window (§3.6.18.6.1).
+    if (_pcm_pacer && !_pcm_pacer->allows(eventlist().now()))
+        return false;
     // For a PCM flow group, the group's window and bytes in flight.
     const mem_b window = windowBytes();
     const mem_b in_flight = windowInFlight();
@@ -2132,8 +2235,8 @@ void UecSrc::continueConnection() {
         }
         assert(pkts_sent > 0);
     } else {
-        // We are blocked by CC, make sure that there is a timeout in place
-        assert(_rtx_timeout_pending);
+        // We are blocked by CC, make sure that a timeout or the pacer will wake us.
+        assert(_rtx_timeout_pending || (_pcm_pacer && _pcm_pacer->wakePending()));
     }
 }
 
@@ -2407,6 +2510,9 @@ mem_b UecSrc::sendNewPacket(const Route& route) {
 
     if (_backlog == 0 || (_receiver_based_cc && _credit <= 0) || ( _sender_based_cc &&  (windowInFlight() + full_pkt_size) >= windowBytes() ))
         p->set_ar(true);
+    // uet_set_ack_per_packet: every packet asks for an ACK (docs/pcm-plan.md §7 item 32).
+    if (_pcm && _pcm->ackPerPacket())
+        p->set_ar(true);
     
     createSendRecord(_highest_sent, full_pkt_size);
     if (_debug_src)
@@ -2429,6 +2535,8 @@ mem_b UecSrc::sendNewPacket(const Route& route) {
     assert(full_pkt_size > 0);
 
     if (_pcm) {
+        if (_pcm_pacer)
+            _pcm_pacer->sent(eventlist().now(), full_pkt_size);
         std::vector<PcmSignalUpdate> u = {pcmUpdate(pcmSig().tx_req, 1),
                                           pcmUpdate(pcmSig().tx_req_bytes, full_pkt_size)};
         pcmEvent(u);
@@ -2474,6 +2582,8 @@ mem_b UecSrc::sendRtxPacket(const Route& route) {
     startRTO(eventlist().now());
 
     if (_pcm) {
+        if (_pcm_pacer)
+            _pcm_pacer->sent(eventlist().now(), full_pkt_size);
         std::vector<PcmSignalUpdate> u = {pcmUpdate(pcmSig().tx_req, 1),
                                           pcmUpdate(pcmSig().tx_req_bytes, full_pkt_size)};
         pcmEvent(u);

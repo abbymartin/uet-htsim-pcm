@@ -36,6 +36,7 @@ class PcmCcc;
 struct PcmSignalUpdate;
 enum class PcmUnits;
 class UecPcmGroup;
+class UecPcmPacer;
 
 
 // UecNIC aggregates UecSrcs that are on the same NIC.  It round
@@ -350,6 +351,8 @@ public:
     PcmCcc* _pcm = nullptr;          // owned by this flow, or by its group
     EventSource* _pcm_timer = nullptr;
     UecPcmGroup* _pcm_group = nullptr;
+    // Only with a send rate control; a group's members share one.
+    UecPcmPacer* _pcm_pacer = nullptr;
     friend class UecPcmGroup;
 
     // The window this flow's sending is limited by, and the bytes in flight

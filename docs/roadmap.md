@@ -17,20 +17,21 @@ Each algorithm is a YAML file plus a handler in `htsim/sim/pcm/algorithms/` (see
 
 All five have a first version (`nscc`, `swift`, `timely`, `dcqcn`, `bbr`), in
 the evaluation ([pcm-results.md](pcm-results.md)) and in `validate_pcm.txt`.
-Until the sender can limit its rate, the rate algorithms set a window instead.
+TIMELY and DCQCN set a send rate, and Swift paces when its window is below one
+packet; NSCC and BBR use only a window.
 
 | Algorithm | Main signals | Output | Check against | State | Still to do |
 |---|---|---|---|---|---|
-| NSCC (UET's default) | ECN, RTT, trims | window | built-in `-sender_cc_algo nscc` | within about 1% of built-in NSCC, except `alltoall` (+7%) | quick adaptation and time-triggered adjustments (see `nscc.cpp`) |
-| Swift | RTT | window; pacing below one packet | built-in Swift (`htsim_swift`); paper Fig. 6 | tuned for the evaluation network; unfair in large incasts | pacing below one packet (needs rate limiting) |
-| DCQCN | ECN | rate | published DCQCN behaviour | window from the rate; slowest, not tuned | tuning; rate limiting |
-| TIMELY | RTT and its gradient | rate | published TIMELY behaviour | window from the rate; tuned for the evaluation network; unfair in large incasts | rate limiting |
-| BBR | ACK bytes over time, RTT | rate and window | published BBR behaviour | window only | pacing (needs rate limiting) |
+| NSCC (UET's default) | ECN, RTT, trims | window | built-in `-sender_cc_algo nscc` | within about 2% of built-in NSCC | quick adaptation and time-triggered adjustments (see `nscc.cpp`) |
+| Swift | RTT | window; pacing below one packet | built-in Swift (`htsim_swift`); paper Fig. 6 | paced below one packet; ACK per packet; tuned for the evaluation network; unfair in large incasts | fairness in large incasts |
+| DCQCN | ECN | rate | published DCQCN behaviour | send rate; the paper's parameters | slow on the permutation |
+| TIMELY | RTT and its gradient | rate | published TIMELY behaviour | send rate; tuned for the evaluation network; unfair in large incasts | fairness in large incasts |
+| BBR | ACK bytes over time, RTT | rate and window | published BBR behaviour | window only | pacing: needs a per-packet delivery-rate estimate, which PCM signals don't give |
 
 Prerequisites, each its own commit:
-- **Rate limiting in the sender**, for `uet_set_send_rate()` (spec Table 3-119)
-  and the `uet_tx_send_rate` signal. Today the sender only enforces a window
-  (`UecSrc::can_send_NSCC`). This is the biggest single piece of phase 2.
+- **Rate limiting in the sender** (done): `uet_set_send_rate()` (spec Table
+  3-119), the `uet_tx_send_rate` signal, and pacing in `UecSrc`
+  ([pcm-plan.md](pcm-plan.md) §4.6), and `uet_set_ack_per_packet()`.
 - **Remote service time** (`uet_rx_ack_svc`), if an algorithm needs it: the ACK
   field exists but is never set.
 

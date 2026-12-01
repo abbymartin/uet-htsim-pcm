@@ -23,8 +23,8 @@
      void advanceTicks(uint64_t ticks) {
          _now += ticks * 128000;
      }
-     // nscc.yaml with every parameter set to the values the tests were
-     // written for, so that tuning nscc.yaml doesn't break them.
+     // nscc.yaml with every parameter set to the values these tests assume,
+     // so tuning can't break them.
      static PcmSpec spec() {
          PcmSpec s = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/nscc.yaml");
          for (const char* p : {"P_MTU=4150", "P_MSS=4086", "P_TARGET_QDELAY=82",
@@ -52,6 +52,14 @@
              {pcmFindSignal("uet_rx_ack_rtt"), rtt}
          });
      }
+
+     // An ACK without an RTT sample, as the sender gives for retransmissions.
+     void ackWithoutRtt(int64_t ack_units) {
+         deliver({{pcmFindSignal("uet_rx_ack"), 1},
+                  {pcmFindSignal("uet_rx_ack_bytes"), ack_units},
+                  {pcmFindSignal("uet_rx_ack_ecn"), 0}});
+     }
+     double avgDelay() const { return std::get<double>(_ccc.variable(1)); }  // V_AVG_DELAY
 
      // Vendor NACK bytes are raw bytes, not 256-byte units.
      void nack(int64_t bytes = kMtu) {
@@ -339,4 +347,16 @@ TEST(PcmNsccTest, SuppressionCounterIsBounded) {
 
     EXPECT_LE(ignored, threshold);
     EXPECT_FALSE(s.ccc().inError());
+}
+
+// An ACK without a new RTT sample must not feed the last sample into the
+// average delay again.
+TEST(PcmNsccTest, AckWithoutRttSampleKeepsAverageDelay) {
+    FakeNsccSender s(10 * kMtu);
+    s.ack(16, false, kBaseRtt);
+    s.ack(16, false, kBaseRtt + 40);
+    const double after = s.avgDelay();
+    ASSERT_GT(after, 0.0);
+    s.ackWithoutRtt(16);
+    EXPECT_DOUBLE_EQ(s.avgDelay(), after);
 }

@@ -1,4 +1,6 @@
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -13,23 +15,27 @@ namespace {
 constexpr int64_t kMtu = 4150;
 constexpr int64_t kMaxCwnd = 262926;
 
-// swift.yaml with every parameter set to the values the tests were written
-// for (Swift paper's delays), so that tuning swift.yaml doesn't break them.
+// swift.yaml with every parameter set to the values these tests assume (the
+// Swift paper's delays), so tuning can't break them.
 // Target delay: 156 + 4 * 23.85 ticks, plus flow scaling of up to 781.
-PcmSpec swiftSpec() {
+// P_RATE_SCALE = 1: the rate in signal units is bytes per tick.
+PcmSpec swiftSpec(double min_cwnd = 4150) {
     PcmSpec spec = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/swift.yaml");
-    for (const char* p : {"P_MSS=4150", "P_MIN_CWND=4150", "P_MAX_CWND=262926",
-                          "P_INITIAL_CWND=49800", "P_BASE_DELAY=156", "P_FS_RANGE=781",
-                          "P_HOP_DELAY=23.85", "P_HOP_COUNT=4", "P_AI=1.0",
-                          "P_BETA=0.8", "P_MAX_MDF=0.5"})
+    for (const std::string& p :
+         {"P_MIN_CWND=" + std::to_string(min_cwnd), std::string("P_MSS=4150"),
+          std::string("P_MAX_CWND=262926"), std::string("P_INITIAL_CWND=49800"),
+          std::string("P_BASE_DELAY=156"), std::string("P_FS_RANGE=781"),
+          std::string("P_HOP_DELAY=23.85"), std::string("P_HOP_COUNT=4"),
+          std::string("P_AI=1.0"), std::string("P_BETA=0.8"), std::string("P_MAX_MDF=0.5"),
+          std::string("P_RATE_SCALE=1"), std::string("P_MAX_RATE=1000000")})
         pcmOverrideParameter(spec, p);
     return spec;
 }
 
 class FakeSwiftSender {
 public:
-    explicit FakeSwiftSender(int64_t cwnd = 12 * kMtu)
-        : _ccc(std::make_shared<const PcmAlgorithm>(swiftSpec()), 0),
+    explicit FakeSwiftSender(int64_t cwnd = 12 * kMtu, double min_cwnd = 4150)
+        : _ccc(std::make_shared<const PcmAlgorithm>(swiftSpec(min_cwnd)), 0),
           _cwnd(cwnd) {}
 
     void advanceTicks(uint64_t ticks) {
@@ -43,6 +49,11 @@ public:
             {pcmFindSignal("uet_rx_ack_rtt"), rtt}
         });
     }
+    // An ACK without an RTT sample, as the sender gives for retransmissions.
+    void ackWithoutRtt(int64_t ack_units = 16) {
+        deliver({{pcmFindSignal("uet_rx_ack"), 1},
+                 {pcmFindSignal("uet_rx_ack_bytes"), ack_units}});
+    }
 
     void nack(int64_t rtt = 110) {
         deliver({
@@ -52,6 +63,9 @@ public:
     }
 
     int64_t cwnd() const { return _cwnd; }
+    double cwndVariable() const { return std::get<double>(_ccc.variable(0)); }  // V_CWND
+    // The send rate in signal units (bytes per tick here, with P_RATE_SCALE 1).
+    double rate() const { return double(*_ccc.sendRate()) / (128.0 * 1024 * 1024); }
     const PcmCcc& ccc() const { return _ccc; }
 
 private:
@@ -287,12 +301,12 @@ TEST(PcmSwiftTest, ChangingRttUpdatesSmoothedRtt) {
     FakeSwiftSender s;
 
     s.ack(100);
-    EXPECT_EQ(std::get<uint64_t>(s.ccc().variable(0)), 100u);
+    EXPECT_EQ(std::get<uint64_t>(s.ccc().variable(1)), 100u);
 
     s.ack(900);
 
     // EWMA = 7/8 * 100 + 1/8 * 900 = 200.
-    EXPECT_EQ(std::get<uint64_t>(s.ccc().variable(0)), 200u);
+    EXPECT_EQ(std::get<uint64_t>(s.ccc().variable(1)), 200u);
     EXPECT_FALSE(s.ccc().inError());
 }
 
@@ -325,4 +339,39 @@ TEST(PcmSwiftTest, ZeroAckBytesDoNotIncreaseCwnd) {
 
     EXPECT_EQ(s.cwnd(), initial);
     EXPECT_FALSE(s.ccc().inError());
+}
+
+// Below one packet the window stays at one packet and the flow is paced at
+// cwnd per smoothed RTT.
+TEST(PcmSwiftTest, PacesBelowOnePacket) {
+    FakeSwiftSender s(kMtu, 415);
+    for (int i = 0; i < 6; ++i)
+        s.ack(3000);  // far above target: cut by max_mdf each time, gated by RTT
+    for (int i = 0; i < 40; ++i) {
+        s.advanceTicks(3000);
+        s.ack(3000);
+    }
+    ASSERT_LT(s.cwndVariable(), kMtu);
+    EXPECT_EQ(s.cwnd(), kMtu);
+    const double srtt = double(std::get<uint64_t>(s.ccc().variable(1)));
+    EXPECT_NEAR(s.rate(), std::max(1.0, std::round(s.cwndVariable() / srtt)), 1e-9);
+    EXPECT_FALSE(s.ccc().inError());
+}
+
+// At one packet or more the rate is P_MAX_RATE: only the window limits.
+TEST(PcmSwiftTest, NoPacingAtOnePacketOrMore) {
+    FakeSwiftSender s;
+    s.ack(100);
+    EXPECT_GE(s.cwndVariable(), double(kMtu));
+    EXPECT_DOUBLE_EQ(s.rate(), 1000000.0);
+}
+
+// An ACK without a new RTT sample must not reuse the last one.
+TEST(PcmSwiftTest, AckWithoutRttSampleChangesNothing) {
+    FakeSwiftSender s;
+    s.ack(2000);
+    const double after = s.cwndVariable();
+    s.advanceTicks(5000);
+    s.ackWithoutRtt();
+    EXPECT_DOUBLE_EQ(s.cwndVariable(), after);
 }

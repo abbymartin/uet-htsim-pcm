@@ -55,7 +55,7 @@ const std::vector<PcmSignalInfo> kSignals = {
     {"uet_tx_ev",                     D::TX,   U::COUNT,        false, false},
     {"uet_tx_inflight_bytes",         D::TX,   U::BYTES,        false, true},
     {"uet_tx_cwnd",                   D::TX,   U::BYTES,        false, true},
-    {"uet_tx_send_rate",              D::TX,   U::RATE_128MIBS, false, false},
+    {"uet_tx_send_rate",              D::TX,   U::RATE_128MIBS, false, true},
     {"uet_tx_ack_per_packet",         D::TX,   U::BOOL,         false, false},
     {"uet_tx_remote_ack_per_packet",  D::TX,   U::BOOL,         false, false},
     {"uet_rx_ack_gen_bytes",          D::RX,   U::BYTES,        false, false},
@@ -106,9 +106,25 @@ int64_t pcmToSignalUnits(PcmUnit unit, int64_t value, PcmUnits units) {
         return value / 128000;  // picoseconds -> 128 ns
     case PcmUnit::BYTES_256:
         return value / 256;
+    case PcmUnit::RATE_128MIBS:
+        return value / kPcmRateUnitBytesPerSec;  // bytes/s -> 128 MiB/s
     default:
-        // Counts, bytes and booleans are the same in both. Rates and percentages
-        // belong to signals the simulator doesn't support yet.
+        // Counts, bytes and booleans are the same in both units.
+        return value;
+    }
+}
+
+int64_t pcmFromSignalUnits(PcmUnit unit, int64_t value, PcmUnits units) {
+    if (units == PcmUnits::NATIVE)
+        return value;
+    switch (unit) {
+    case PcmUnit::TIME_128NS:
+        return value * 128000;
+    case PcmUnit::BYTES_256:
+        return value * 256;
+    case PcmUnit::RATE_128MIBS:
+        return value * kPcmRateUnitBytesPerSec;
+    default:
         return value;
     }
 }

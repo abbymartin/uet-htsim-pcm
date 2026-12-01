@@ -1,6 +1,8 @@
-
+// -*- c-basic-offset: 4; indent-tabs-mode: nil -*-
+// The TIMELY algorithm (algorithms/timely.{yaml,cpp}) on scripted ACKs and NACKs.
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -9,84 +11,67 @@
 
 namespace {
 
-constexpr int64_t kMinCwnd = 4150;
-constexpr int64_t kMaxCwnd = 262926;
-constexpr int64_t kInitialCwnd = 49800;
+// Parameter values these tests assume, so tuning timely.yaml can't break them.
+// Rates are in 128 MiB/s units, times in 128-ns ticks.
+constexpr double kMaxRate = 90, kMinRate = 1, kDelta = 2;
+constexpr int64_t kTLow = 125, kTHigh = 200, kMinRtt = 100, kInterval = 100;
+constexpr double kBeta = 0.8;
 
-// timely.yaml with every parameter set to the values the tests were written
-// for (the TIMELY paper's T_LOW = 50 us, T_HIGH = 500 us, as 128-ns ticks), so
-// that tuning timely.yaml doesn't break them.
-PcmSpec timelySpec() {
+PcmSpec timelySpec(double smoothing = 0.0) {
     PcmSpec spec = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/timely.yaml");
-    for (const char* p : {"P_MIN_CWND=4150", "P_MAX_CWND=262926", "P_INITIAL_CWND=49800",
-                          "P_T_LOW=391", "P_T_HIGH=3910", "P_ALPHA=0.01", "P_BETA=0.8",
-                          "P_SMOOTHING=0.8", "P_UPDATE_INTERVAL=110",
-                          "P_NACK_REDUCTION=0.5"})
+    for (const std::string& p :
+         {std::string("P_MAX_RATE=90"), std::string("P_MIN_RATE=1"), std::string("P_DELTA=2"),
+          std::string("P_HAI_THRESHOLD=5"), std::string("P_T_LOW=125"),
+          std::string("P_T_HIGH=200"), std::string("P_MIN_RTT=100"),
+          std::string("P_UPDATE_INTERVAL=100"), std::string("P_BETA=0.8"),
+          "P_SMOOTHING=" + std::to_string(smoothing), std::string("P_NACK_REDUCTION=0.5")})
         pcmOverrideParameter(spec, p);
     return spec;
 }
 
+// Passes ACKs and NACKs to the CCC, with the time in ticks, as UecSrc does. An
+// RTT is reported only when given, as the sender does for invalid samples.
 class FakeTimelySender {
 public:
-    explicit FakeTimelySender(int64_t cwnd = kInitialCwnd)
-        : _ccc(std::make_shared<const PcmAlgorithm>(timelySpec()), 0),
-          _cwnd(cwnd) {}
+    explicit FakeTimelySender(double smoothing = 0.0)
+        : _ccc(std::make_shared<const PcmAlgorithm>(timelySpec(smoothing)), 0) {}
 
-    void advanceTicks(uint64_t ticks) {
-        _now += ticks * 128000;
+    void ack(std::optional<int64_t> rtt) {
+        std::vector<PcmSignalUpdate> u = {{pcmFindSignal("uet_rx_ack"), 1}};
+        if (rtt)
+            u.push_back({pcmFindSignal("uet_rx_ack_rtt"), *rtt});
+        deliver(u);
     }
-
-    void ack(int64_t rtt) {
-        deliver({
-            {pcmFindSignal("uet_rx_ack"), 1},
-            {pcmFindSignal("uet_rx_ack_bytes"), 16},
-            {pcmFindSignal("uet_rx_ack_rtt"), rtt}
-        });
+    void nack(int64_t rtt) {
+        deliver({{pcmFindSignal("uet_rx_nack"), 1}, {pcmFindSignal("uet_rx_nack_rtt"), rtt}});
     }
+    // Let an update interval pass.
+    void wait(int64_t ticks = kInterval) { _ticks += ticks; }
 
-    void nack(int64_t rtt = 250) {
-        deliver({
-            {pcmFindSignal("uet_rx_nack"), 1},
-            {pcmFindSignal("uet_rx_nack_rtt"), rtt}
-        });
-    }
-
-    int64_t cwnd() const { return _cwnd; }
+    double rate() const { return std::get<double>(_ccc.variable(0)); }  // V_RATE
+    double gradient() const { return std::get<double>(_ccc.variable(2)); }  // V_GRADIENT
+    // The rate set with uet_set_send_rate, in 128 MiB/s units.
+    double sentRate() const { return double(*_ccc.sendRate()) / (128.0 * 1024 * 1024); }
     const PcmCcc& ccc() const { return _ccc; }
 
-    uint64_t previousRtt() const {
-        return std::get<uint64_t>(_ccc.variable(0));
-    }
-
-    double gradient() const {
-        return std::get<double>(_ccc.variable(1));
-    }
-
 private:
-    void deliver(std::vector<PcmSignalUpdate> updates) {
-        _now += 128000;
-
-        updates.push_back({
-            pcmFindSignal("uet_time_current"),
-            static_cast<int64_t>(_now / 128000)
-        });
-        updates.push_back({
-            pcmFindSignal("uet_tx_cwnd"), _cwnd
-        });
-
-        const uint64_t before = _ccc.counters().cwnd_updates;
-        _ccc.onEvent(updates, _now);
-
-        if (_ccc.counters().cwnd_updates != before)
-            _cwnd = static_cast<int64_t>(*_ccc.cwnd());
+    void deliver(std::vector<PcmSignalUpdate> u) {
+        _ticks += 1;
+        u.push_back({pcmFindSignal("uet_time_current"), _ticks});
+        _ccc.onEvent(u, PcmTime(_ticks) * 128000);
     }
 
     PcmCcc _ccc;
-    int64_t _cwnd;
-    PcmTime _now = 0;
+    int64_t _ticks = 0;
 };
 
-} // namespace
+// A sender after its first ACK (at line rate) and one interval.
+void start(FakeTimelySender& s) {
+    s.ack(kMinRtt);
+    s.wait();
+}
+
+}  // namespace
 
 // timely.yaml as shipped, without the tests' parameter values.
 TEST(PcmTimelyTest, Loads) {
@@ -97,268 +82,143 @@ TEST(PcmTimelyTest, Loads) {
     EXPECT_TRUE(ccc.algorithm().warnings().empty());
 }
 
-TEST(PcmTimelyTest, LowRttIncreasesCwnd) {
+TEST(PcmTimelyTest, StartsAtMaxRate) {
     FakeTimelySender s;
-    s.ack(200);  // Initialize RTT history
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.ack(200);
-
-    EXPECT_GT(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
+    s.ack(150);
+    EXPECT_DOUBLE_EQ(s.rate(), kMaxRate);
+    EXPECT_DOUBLE_EQ(s.sentRate(), kMaxRate);
 }
 
-TEST(PcmTimelyTest, HighRttDecreasesCwnd) {
+TEST(PcmTimelyTest, LowRttAddsDelta) {
     FakeTimelySender s;
-    s.ack(5000);
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.ack(5000);
-
-    EXPECT_LT(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
+    start(s);
+    s.ack(200);  // gradient > 0: cut
+    s.wait();
+    const double before = s.rate();
+    s.ack(kTLow - 1);
+    EXPECT_DOUBLE_EQ(s.rate(), before + kDelta);
 }
 
-TEST(PcmTimelyTest, HighRttNackDecreasesCwnd) {
+TEST(PcmTimelyTest, HighRttCutsByThresholdFormula) {
     FakeTimelySender s;
-    s.ack(200);
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.nack(5000);
-
-    EXPECT_LT(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
+    start(s);
+    s.ack(400);
+    EXPECT_DOUBLE_EQ(s.rate(), kMaxRate * (1 - kBeta * (1 - double(kTHigh) / 400)));
 }
 
-TEST(PcmTimelyTest, NackDoesNotIncreaseCwnd) {
+TEST(PcmTimelyTest, RisingRttCutsByGradient) {
     FakeTimelySender s;
-    s.ack(200);
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.nack(100);
-
-    EXPECT_LE(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
+    start(s);
+    s.ack(150);  // gradient (150 - 100) / 100 = 0.5
+    EXPECT_DOUBLE_EQ(s.gradient(), 0.5);
+    EXPECT_DOUBLE_EQ(s.rate(), kMaxRate * (1 - kBeta * 0.5));
 }
 
-TEST(PcmTimelyTest, UpdateIntervalIsEnforced) {
-    FakeTimelySender s;
-    s.ack(5000);
-
-    s.advanceTicks(200);
-    s.ack(5000);
-    const int64_t after_decrease = s.cwnd();
-
-    s.ack(5000);
-
-    EXPECT_EQ(s.cwnd(), after_decrease);
-    EXPECT_FALSE(s.ccc().inError());
+TEST(PcmTimelyTest, GradientIsSmoothed) {
+    FakeTimelySender s(0.75);
+    start(s);
+    s.ack(180);  // diff 80, normalized 0.8; smoothed 0.25 * 0.8
+    EXPECT_DOUBLE_EQ(s.gradient(), 0.2);
 }
 
-TEST(PcmTimelyTest, NeverBelowMinimumCwnd) {
+// A falling RTT adds delta; after P_HAI_THRESHOLD such updates in a row, 5 * delta.
+TEST(PcmTimelyTest, FallingRttAddsDeltaThenHyperactive) {
     FakeTimelySender s;
-
-    s.ack(5000);
-
-    for (int i = 0; i < 30; ++i) {
-        s.advanceTicks(200);
-        s.nack();
+    start(s);
+    s.ack(190);  // rising: cut
+    s.wait();
+    std::vector<double> steps;
+    for (int64_t rtt = 180; rtt >= 130; rtt -= 10) {
+        const double before = s.rate();
+        s.ack(rtt);
+        steps.push_back(s.rate() - before);
+        s.wait();
     }
-
-    EXPECT_GE(s.cwnd(), kMinCwnd);
-    EXPECT_FALSE(s.ccc().inError());
+    ASSERT_EQ(steps.size(), 6u);
+    for (int i = 0; i < 4; i++)
+        EXPECT_NEAR(steps[i], kDelta, 1e-9) << i;
+    EXPECT_NEAR(steps[4], 5 * kDelta, 1e-9);
+    EXPECT_NEAR(steps[5], 5 * kDelta, 1e-9);
 }
 
-TEST(PcmTimelyTest, NeverAboveMaximumCwnd) {
-    FakeTimelySender s(kMaxCwnd);
+TEST(PcmTimelyTest, AtMostOneUpdatePerInterval) {
+    FakeTimelySender s;
+    start(s);
+    s.ack(400);
+    const double after_first = s.rate();
+    s.ack(400);  // too soon
+    EXPECT_DOUBLE_EQ(s.rate(), after_first);
+    s.wait();
+    s.ack(400);
+    EXPECT_LT(s.rate(), after_first);
+}
 
-    s.ack(100);
+// An ACK without a new RTT sample must not reuse the last one.
+TEST(PcmTimelyTest, AckWithoutRttSampleChangesNothing) {
+    FakeTimelySender s;
+    start(s);
+    s.ack(400);
+    const double after = s.rate();
+    s.wait();
+    s.ack(std::nullopt);
+    EXPECT_DOUBLE_EQ(s.rate(), after);
+}
 
-    for (int i = 0; i < 100; ++i) {
-        s.advanceTicks(200);
-        s.ack(100);
+TEST(PcmTimelyTest, HighRttNackCutsByNackReduction) {
+    FakeTimelySender s;
+    start(s);
+    const double gradient = s.gradient();
+    s.nack(kTHigh + 1);
+    EXPECT_DOUBLE_EQ(s.rate(), kMaxRate * 0.5);
+    EXPECT_DOUBLE_EQ(s.gradient(), gradient);  // NACKs don't touch the gradient
+}
+
+TEST(PcmTimelyTest, LowRttNackChangesNothing) {
+    FakeTimelySender s;
+    start(s);
+    s.nack(kTHigh - 1);
+    EXPECT_DOUBLE_EQ(s.rate(), kMaxRate);
+}
+
+TEST(PcmTimelyTest, RateStaysWithinBounds) {
+    FakeTimelySender s;
+    start(s);
+    for (int i = 0; i < 20; i++) {
+        s.nack(kTHigh + 1);
+        s.wait();
     }
-
-    EXPECT_LE(s.cwnd(), kMaxCwnd);
+    EXPECT_DOUBLE_EQ(s.rate(), kMinRate);
+    EXPECT_DOUBLE_EQ(s.sentRate(), kMinRate);
+    for (int i = 0; i < 100; i++) {
+        s.ack(kTLow - 1);
+        s.wait();
+    }
+    EXPECT_DOUBLE_EQ(s.rate(), kMaxRate);
     EXPECT_FALSE(s.ccc().inError());
 }
 
-TEST(PcmTimelyTest, ConnectionsHaveIndependentWindows) {
-    FakeTimelySender a;
-    FakeTimelySender b;
-
-    a.ack(5000);
-    a.advanceTicks(200);
-    a.ack(5000);
-
-    EXPECT_LT(a.cwnd(), b.cwnd());
-    EXPECT_EQ(b.cwnd(), kInitialCwnd);
-    EXPECT_FALSE(a.ccc().inError());
-    EXPECT_FALSE(b.ccc().inError());
-}
-TEST(PcmTimelyTest, LowRttNackDoesNotDecreaseCwnd) {
-    FakeTimelySender s;
-    s.ack(200);
-
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.nack(250);
-
-    EXPECT_EQ(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
+// A rate below one unit is sent as 1: 0 would put the CCC in ERROR.
+TEST(PcmTimelyTest, RateBelowOneUnitSendsOne) {
+    PcmSpec spec = timelySpec();
+    pcmOverrideParameter(spec, "P_MIN_RATE=0.2");
+    PcmCcc ccc(std::make_shared<const PcmAlgorithm>(std::move(spec)), 0);
+    int64_t ticks = 0;
+    for (int i = 0; i < 20; i++) {
+        ticks += kInterval + 1;
+        ccc.onEvent({{pcmFindSignal("uet_rx_nack"), 1}, {pcmFindSignal("uet_rx_nack_rtt"), 300},
+                     {pcmFindSignal("uet_time_current"), ticks}},
+                    PcmTime(ticks) * 128000);
+    }
+    EXPECT_DOUBLE_EQ(std::get<double>(ccc.variable(0)), 0.2);
+    EXPECT_EQ(*ccc.sendRate(), uint64_t(128) * 1024 * 1024);
+    EXPECT_FALSE(ccc.inError());
 }
 
-TEST(PcmTimelyTest, InvalidAckRttDoesNotChangeCwnd) {
-    FakeTimelySender s;
-    const int64_t initial = s.cwnd();
-
-    s.ack(0);
-
-    EXPECT_EQ(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, InvalidNackRttDoesNotChangeCwnd) {
-    FakeTimelySender s;
-    const int64_t initial = s.cwnd();
-
-    s.nack(0);
-
-    EXPECT_EQ(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, FirstValidRttInitializesWithoutAdjustment) {
-    FakeTimelySender s;
-    const int64_t initial = s.cwnd();
-
-    s.ack(5000);
-
-    EXPECT_EQ(s.cwnd(), initial);
-    EXPECT_EQ(
-        std::get<uint64_t>(s.ccc().variable(0)),
-        5000u);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, NackReductionRespectsUpdateInterval) {
-    FakeTimelySender s;
-    s.ack(200);
-
-    s.advanceTicks(200);
-    s.nack(5000);
-
-    const int64_t after_first = s.cwnd();
-
-    s.nack(5000);
-
-    EXPECT_EQ(s.cwnd(), after_first);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, GradientUpdatesOnlyAtControlInterval) {
-    FakeTimelySender s;
-
-    s.ack(1000);
-
-    // RTT changes, but not enough time has elapsed.
-    s.ack(1500);
-
-    EXPECT_EQ(s.previousRtt(), 1000u);
-    EXPECT_NEAR(s.gradient(), 0.0, 1e-9);
-
-    // A control update is now due.
-    s.advanceTicks(200);
-    s.ack(1500);
-
-    EXPECT_EQ(s.previousRtt(), 1500u);
-
-    // Raw relative gradient = (1500 - 1000) / 1000 = 0.5.
-    // Smoothed gradient = 0.8 * 0 + 0.2 * 0.5 = 0.1.
-    EXPECT_NEAR(s.gradient(), 0.1, 1e-6);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, RisingRttDecreasesCwnd) {
-    FakeTimelySender s;
-
-    s.ack(1000);
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.ack(2000);
-
-    EXPECT_LT(s.cwnd(), initial);
-    EXPECT_GT(s.gradient(), 0.0);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, FallingRttIncreasesCwnd) {
-    FakeTimelySender s;
-
-    s.ack(2000);
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.ack(1000);
-
-    EXPECT_GT(s.cwnd(), initial);
-    EXPECT_LT(s.gradient(), 0.0);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, LowRttThresholdOverridesRisingGradient) {
-    FakeTimelySender s;
-
-    s.ack(100);
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.ack(300);
-
-    // RTT increased, but remains below T_LOW = 391.
-    EXPECT_GT(s.gradient(), 0.0);
-    EXPECT_GT(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, HighRttThresholdOverridesFallingGradient) {
-    FakeTimelySender s;
-
-    s.ack(6000);
-    const int64_t initial = s.cwnd();
-
-    s.advanceTicks(200);
-    s.ack(5000);
-
-    // RTT decreased, but remains above T_HIGH = 3910.
-    EXPECT_LT(s.gradient(), 0.0);
-    EXPECT_LT(s.cwnd(), initial);
-    EXPECT_FALSE(s.ccc().inError());
-}
-
-TEST(PcmTimelyTest, InvalidRttPreservesGradientState) {
-    FakeTimelySender s;
-
-    s.ack(1000);
-
-    s.advanceTicks(200);
-    s.ack(1500);
-
-    const uint64_t previous = s.previousRtt();
-    const double gradient_before = s.gradient();
-    const int64_t cwnd_before = s.cwnd();
-
-    s.ack(0);
-    s.nack(0);
-
-    EXPECT_EQ(s.previousRtt(), previous);
-    EXPECT_NEAR(s.gradient(), gradient_before, 1e-9);
-    EXPECT_EQ(s.cwnd(), cwnd_before);
-    EXPECT_FALSE(s.ccc().inError());
+TEST(PcmTimelyTest, CccsAreIndependent) {
+    FakeTimelySender a, b;
+    start(a);
+    start(b);
+    a.ack(400);
+    EXPECT_LT(a.rate(), kMaxRate);
+    EXPECT_DOUBLE_EQ(b.rate(), kMaxRate);
 }
