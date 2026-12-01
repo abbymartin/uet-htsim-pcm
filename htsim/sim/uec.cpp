@@ -54,18 +54,22 @@ simtime_picosec UecSrc::_pcm_handler_time = 0;
 
 namespace {
 
-// Delivers the timer events a CCC asks for. Not traffic: these events don't
-// keep the simulation running on their own, so a periodic PCM timer can't keep
-// a finished simulation going.
+// Delivers the timer events a CCC asks for. Not traffic by default: these
+// events don't keep the simulation running on their own, so a periodic PCM
+// timer can't keep a finished simulation going. The pacer's timer is traffic:
+// it only runs while a packet waits, and EventList drops non-traffic events
+// when no traffic is pending.
 class UecPcmTimer : public EventSource {
 public:
-    UecPcmTimer(EventList& eventlist, std::function<void()> on_timer)
-        : EventSource(eventlist, "uecPcmTimer"), _on_timer(std::move(on_timer)) {}
+    UecPcmTimer(EventList& eventlist, std::function<void()> on_timer, bool traffic = false)
+        : EventSource(eventlist, "uecPcmTimer"), _on_timer(std::move(on_timer)),
+          _traffic(traffic) {}
     void doNextEvent() override { _on_timer(); }
-    bool isTraffic() override { return false; }
+    bool isTraffic() override { return _traffic; }
 
 private:
     std::function<void()> _on_timer;
+    bool _traffic;
 };
 
 // The signals the sender reports, looked up once.
@@ -114,7 +118,7 @@ class UecPcmPacer {
 public:
     // `wake` is called when a blocked packet may go.
     UecPcmPacer(EventList& eventlist, std::function<void()> wake)
-        : _wake(std::move(wake)), _timer(eventlist, [this] { onTimer(); }) {}
+        : _wake(std::move(wake)), _timer(eventlist, [this] { onTimer(); }, true) {}
 
     // Bytes per second; empty means no limit. May move a wake-up earlier.
     void setRate(std::optional<uint64_t> rate, simtime_picosec now) {
