@@ -82,7 +82,8 @@ class Scenarios(unittest.TestCase):
             self.assertEqual(sorted(flows), list(range(1, declared + 1)), s)
             # Flows of one PCM flow group between the same two hosts would share
             # a CCC; the scenarios avoid that, so built-in algorithms compare.
-            keys = [(src, dst, job) for (src, dst, _, job) in flows.values()]
+            # Flows without a group each have their own CCC, so they may repeat.
+            keys = [(src, dst, job) for (src, dst, _, job) in flows.values() if job != "-"]
             self.assertEqual(len(keys), len(set(keys)), s)
 
 

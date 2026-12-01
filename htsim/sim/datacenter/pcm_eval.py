@@ -38,7 +38,11 @@ SCENARIOS = {
     "incast_32": (8000, 10),
     "incast_127": (30000, 50),
     "permutation": (3000, 2),
-    "alltoall": (3000, 5),
+    "alltoall_p1": (8000, 20),
+    "alltoall_p2": (6000, 15),
+    "allreduce_ring": (16000, 50),
+    "allreduce_ring_c4": (12000, 40),
+    "allreduce_butterfly": (15000, 50),
     "mixed": (8000, 10),
 }
 
