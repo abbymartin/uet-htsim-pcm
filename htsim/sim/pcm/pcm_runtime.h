@@ -59,6 +59,8 @@ public:
     std::optional<size_t> cwndControl() const { return _cwnd_control; }
     // Index in spec().controls of the uet_tx_send_rate control, if any.
     std::optional<size_t> rateControl() const { return _rate_control; }
+    // Index in spec().controls of the uet_tx_ack_per_packet control, if any.
+    std::optional<size_t> ackPerPacketControl() const { return _ack_control; }
 
     // Macros the file defines but the handler doesn't use.
     const std::vector<std::string>& warnings() const { return _warnings; }
@@ -69,6 +71,7 @@ private:
     std::vector<unsigned> _targets;
     std::optional<size_t> _cwnd_control;
     std::optional<size_t> _rate_control;
+    std::optional<size_t> _ack_control;
     std::vector<std::string> _warnings;
 };
 
@@ -86,6 +89,7 @@ enum PcmImplementationError {
     PCM_ERR_NULL_POINTER,       // null pointer argument
     PCM_ERR_NO_RATE_CONTROL,    // uet_set_send_rate without a uet_tx_send_rate control
     PCM_ERR_ZERO_RATE,          // uet_set_send_rate(0)
+    PCM_ERR_NO_ACK_CONTROL,     // uet_set_ack_per_packet without a uet_tx_ack_per_packet control
 };
 
 // The CCC's single recorded fatal error (§3.6.18.7.3).
@@ -151,6 +155,9 @@ public:
     // The send rate limit in bytes per second; empty means no limit.
     std::optional<uint64_t> sendRate() const { return _send_rate; }
 
+    // Every packet sent asks the target for an ACK (docs/pcm-plan.md §7 item 32).
+    bool ackPerPacket() const { return _ack_per_packet; }
+
     bool inError() const { return _error.has_value(); }
     const std::optional<PcmFatalError>& fatalError() const { return _error; }
 
@@ -191,6 +198,7 @@ public:
     int apiTriggerDropMask(uint32_t* out);
     int apiSetCwnd(unsigned value);
     int apiSetSendRate(unsigned value);
+    int apiSetAckPerPacket(unsigned value);
     int apiGetVariable(unsigned idx, PcmDtype dtype, PcmValue* out);
     int apiSetVariable(unsigned idx, PcmValue value);
     void apiFatal(int reason);
@@ -210,7 +218,7 @@ private:
 
     // A change made by the handler, applied when it returns.
     struct Op {
-        enum Kind { SIGNAL_SET, SIGNAL_UPDATE, CWND, SEND_RATE } kind;
+        enum Kind { SIGNAL_SET, SIGNAL_UPDATE, CWND, SEND_RATE, ACK_PER_PACKET } kind;
         unsigned index = 0;
         int64_t value = 0;
     };
@@ -222,6 +230,7 @@ private:
     std::vector<PcmValue> _variables;
     std::optional<uint64_t> _cwnd;
     std::optional<uint64_t> _send_rate;  // bytes per second
+    bool _ack_per_packet = false;
     std::optional<PcmFatalError> _error;
 
     PcmTriggerMask _pending_mask = 0;  // fired since the last call

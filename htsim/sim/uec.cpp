@@ -2510,6 +2510,9 @@ mem_b UecSrc::sendNewPacket(const Route& route) {
 
     if (_backlog == 0 || (_receiver_based_cc && _credit <= 0) || ( _sender_based_cc &&  (windowInFlight() + full_pkt_size) >= windowBytes() ))
         p->set_ar(true);
+    // uet_set_ack_per_packet: every packet asks for an ACK (docs/pcm-plan.md §7 item 32).
+    if (_pcm && _pcm->ackPerPacket())
+        p->set_ar(true);
     
     createSendRecord(_highest_sent, full_pkt_size);
     if (_debug_src)

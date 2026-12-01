@@ -321,6 +321,50 @@ TEST_F(PcmRuntimeTest, InvalidSendRates) {
     EXPECT_EQ(no_control.fatalError()->value, PCM_ERR_NO_RATE_CONTROL);
 }
 
+// --- ACK per packet (Table 3-119) -----------------------------------------------
+
+namespace {
+
+std::string withAckControl(uint64_t initial_value) {
+    return header("scripted") + kScriptedSignals + R"(
+control:
+  - {name: uet_tx_cwnd, macro: C_CWND, initial_value: 10000}
+  - {name: uet_tx_ack_per_packet, macro: C_ACK, initial_value: )" +
+           std::to_string(initial_value) + R"(}
+variable:
+  - {macro: V_COUNT, dtype: uint, initial_value: 0}
+  - {macro: V_RATIO, dtype: float, initial_value: 0.5}
+parameter:
+  - {macro: P_STEP, dtype: uint, value: 100, description: step}
+)";
+}
+
+}  // namespace
+
+TEST_F(PcmRuntimeTest, AckPerPacketFromControlAndHandler) {
+    PcmCcc none(scriptedAlgo(), 0);
+    EXPECT_FALSE(none.ackPerPacket());
+    PcmCcc on(load(withAckControl(1)), 0);
+    EXPECT_TRUE(on.ackPerPacket());
+
+    PcmCcc ccc(load(withAckControl(0)), 0);
+    EXPECT_FALSE(ccc.ackPerPacket());
+    scripted::body = [] { uet_set_ack_per_packet(1); };
+    ccc.onEvent(ack(1), 1);
+    EXPECT_TRUE(ccc.ackPerPacket());
+    scripted::body = [] { uet_set_ack_per_packet(0); };
+    ccc.onEvent(ack(1), 2);
+    EXPECT_FALSE(ccc.ackPerPacket());
+}
+
+TEST_F(PcmRuntimeTest, AckPerPacketNeedsTheControl) {
+    PcmCcc ccc(scriptedAlgo(), 0);
+    scripted::body = [] { uet_set_ack_per_packet(1); };
+    ccc.onEvent(ack(1), 1);
+    ASSERT_TRUE(ccc.inError());
+    EXPECT_EQ(ccc.fatalError()->value, PCM_ERR_NO_ACK_CONTROL);
+}
+
 TEST(PcmSignalsTest, RateUnitConversion) {
     const int64_t unit = 128LL * 1024 * 1024;
     EXPECT_EQ(pcmToSignalUnits(PcmUnit::RATE_128MIBS, 12500000000, PcmUnits::SPEC), 93);

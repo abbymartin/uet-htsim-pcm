@@ -95,6 +95,10 @@ int uet_set_cwnd(unsigned int value);
 // uet_tx_send_rate control; 0 is invalid (docs/pcm-plan.md §7 items 29-31).
 int uet_set_send_rate(unsigned int value);
 
+// Nonzero: every packet the CCC sends asks the target for an ACK. Needs a
+// uet_tx_ack_per_packet control (docs/pcm-plan.md §7 item 32).
+int uet_set_ack_per_packet(unsigned int value);
+
 // --- Variables (§3.6.18.6.2) -------------------------------------------------
 //
 // Local variables keep their values between invocations. The function must
