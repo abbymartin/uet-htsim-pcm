@@ -106,8 +106,7 @@ start at time 0. The base RTT is 14 µs. The starting window is 257 KB
 | `mixed` | Job `ai`: all-to-all in 4 groups of 16 hosts, 512 KB for each pair. Job `storage`: 16 hosts send 1 MB each to one `ai` host. Job `bg`: 48 hosts each send 4 MB to a different `ai` host. | An AI job that shares links with storage and background traffic. Each job is a PCM flow group, so you can give each one its own algorithm with `-pcm_ccc`. |
 
 All flows are larger than the starting window, so the congestion control can
-change how they send. (With 128 KB flows, the all-to-all finished in the first
-window, and all algorithms gave the same result.)
+change how they send.
 
 **`alltoall` says little about the congestion control.** Built-in DCTCP,
 `pcm_dctcp_a0` and a fixed window that never changes (`constant.yaml`) give

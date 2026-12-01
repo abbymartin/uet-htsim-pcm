@@ -1,10 +1,7 @@
 // -*- c-basic-offset: 4; indent-tabs-mode: nil -*-
 //
-// Swift (Kumar et al., SIGCOMM 2020), delay-based, on a window. swift.yaml
-// describes the target delay and its parameters, tuned for the evaluation
-// network. Differs from the paper: no pacing when the window is below one
-// packet (P_MIN_CWND is one packet), since the sender cannot limit its rate
-// yet.
+// Swift (Kumar et al., SIGCOMM 2020), delay-based, on a window; parameters in
+// swift.yaml. Differs from the paper: no pacing below a one-packet window.
 
 #include "uet_pcm.h"
 

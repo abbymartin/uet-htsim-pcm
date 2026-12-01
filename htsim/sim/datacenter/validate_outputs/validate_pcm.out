@@ -109,3 +109,33 @@ Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 2
 [PASS] Connection count 127
 FCT Spread 10743.8 -> 21181.6 ratio 1.9715184571566857
 Summary: PCM: CCCs: 127 Events: 302454 Calls: 151152 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 151152 RequestsWhileBusy: 0 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM send rate, one flow paced at 24.7 Gbit/s 
+==========================================
+Running ./htsim_uec -tm connection_matrices/one.cm -sender_cc_only -end 2000 -pcm ../pcm/algorithms/constant_rate.yaml 
+[PASS] Tail FCT 670.379 us below the target of 705 us
+[PASS] Connection count 1
+FCT Spread 670.379 -> 670.379 ratio 1.0
+Summary: PCM: CCCs: 1 Events: 614 Calls: 614 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 0 RateUpdates: 614 RequestsWhileBusy: 0 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM send rate shared by a flow group 
+==========================================
+Running ./htsim_uec -tm connection_matrices/pcm/pair_group.cm -sender_cc_only -end 5000 -pcm ../pcm/algorithms/constant_rate.yaml 
+[PASS] Tail FCT 1328.41 us below the target of 1395 us
+[PASS] Connection count 2
+FCT Spread 1326.42 -> 1328.41 ratio 1.0015002789463368
+Summary: PCM: CCCs: 1 Events: 1228 Calls: 1228 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 0 RateUpdates: 1228 RequestsWhileBusy: 0 Errors: 0
+Using binary: ./htsim_uec
+
+
+Experiment: PCM send rate, 128 node incast paced at 2.1 Gbit/s each 
+==========================================
+Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 60000 -pcm ../pcm/algorithms/constant_rate.yaml -pcm_param P_RATE=2 
+[PASS] Tail FCT 21679.2 us below the target of 22800 us
+[PASS] Connection count 127
+FCT Spread 7633.07 -> 21679.2 ratio 2.84016784858517
+Summary: PCM: CCCs: 127 Events: 301829 Calls: 212454 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 0 RateUpdates: 212454 RequestsWhileBusy: 0 Errors: 0

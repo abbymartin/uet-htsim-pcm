@@ -20,8 +20,8 @@ constexpr uint64_t kCnpInterval = 391;
 
 class FakeDcqcnSender {
 public:
-    // dcqcn.yaml with every parameter set to the values the tests were
-    // written for, so that tuning dcqcn.yaml doesn't break them.
+    // dcqcn.yaml with every parameter set to the values these tests
+    // assume, so that tuning dcqcn.yaml doesn't break them.
     static PcmSpec spec() {
         PcmSpec s = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/dcqcn.yaml");
         for (const char* p : {"P_G=0.00390625", "P_UPDATE_PERIOD=430", "P_CNP_INTERVAL=391",

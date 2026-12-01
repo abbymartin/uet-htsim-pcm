@@ -133,5 +133,9 @@ Things that catch people out:
 - Triggers come only from the YAML file; handlers can't change them.
 - A `uet_tx_cwnd` control with `initial_value: 0` keeps the simulator's starting
   window.
+- Rates (`uet_set_send_rate`, a `uet_tx_send_rate` control) are in 128 MiB/s by
+  default and bytes/s in native units, so a nonzero `initial_value` means very
+  different rates in the two. `initial_value: 0` means no limit; a rate of 0
+  set by the handler is an error.
 - Invalid API use (wrong variable type, a window of 0, ...) puts the flow's CCC
   into the ERROR state: it stops sending and a message is printed.

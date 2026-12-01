@@ -78,3 +78,25 @@ connection_matrices/incast_128.cm
 !Param -end 25000
 !Param -pcm ../pcm/algorithms/bbr.yaml
 !tailFCT 22250
+connection_matrices/one.cm
+!Experiment PCM send rate, one flow paced at 24.7 Gbit/s
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 2000
+!Param -pcm ../pcm/algorithms/constant_rate.yaml
+!tailFCT 705
+connection_matrices/pcm/pair_group.cm
+!Experiment PCM send rate shared by a flow group
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 5000
+!Param -pcm ../pcm/algorithms/constant_rate.yaml
+!tailFCT 1395
+connection_matrices/incast_128.cm
+!Experiment PCM send rate, 128 node incast paced at 2.1 Gbit/s each
+!Binary ./htsim_uec
+!Param -sender_cc_only
+!Param -end 60000
+!Param -pcm ../pcm/algorithms/constant_rate.yaml
+!Param -pcm_param P_RATE=2
+!tailFCT 22800

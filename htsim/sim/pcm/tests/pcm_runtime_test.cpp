@@ -252,6 +252,84 @@ parameter:
     EXPECT_EQ(c2.fatalError()->value, PCM_ERR_NO_CWND_CONTROL);
 }
 
+// --- Send rate (Table 3-119) -----------------------------------------------------
+
+namespace {
+
+// The scripted algorithm with a uet_tx_send_rate control as well.
+std::string withRateControl(uint64_t initial_value) {
+    return header("scripted") + kScriptedSignals + R"(
+control:
+  - {name: uet_tx_cwnd, macro: C_CWND, initial_value: 10000}
+  - {name: uet_tx_send_rate, macro: C_RATE, initial_value: )" +
+           std::to_string(initial_value) + R"(}
+variable:
+  - {macro: V_COUNT, dtype: uint, initial_value: 0}
+  - {macro: V_RATIO, dtype: float, initial_value: 0.5}
+parameter:
+  - {macro: P_STEP, dtype: uint, value: 100, description: step}
+)";
+}
+
+}  // namespace
+
+// An initial_value of 0 means no rate limit; without the control there is none
+// either.
+TEST_F(PcmRuntimeTest, NoRateLimitByDefault) {
+    PcmCcc no_control(scriptedAlgo(), 0);
+    EXPECT_FALSE(no_control.sendRate().has_value());
+    PcmCcc zero(load(withRateControl(0)), 0);
+    EXPECT_FALSE(zero.sendRate().has_value());
+}
+
+// Rates are in 128 MiB/s in spec units and bytes/s in native units; sendRate()
+// is always bytes/s.
+TEST_F(PcmRuntimeTest, InitialRateInSignalUnits) {
+    PcmCcc spec(load(withRateControl(93)), 0);
+    EXPECT_EQ(spec.sendRate().value(), uint64_t(93) * 128 * 1024 * 1024);
+    PcmCcc native(load(withRateControl(12500000000)), 0, "", PcmUnits::NATIVE);
+    EXPECT_EQ(native.sendRate().value(), 12500000000u);
+}
+
+TEST_F(PcmRuntimeTest, SetSendRateTakesEffectWhenTheHandlerReturns) {
+    PcmCcc ccc(load(withRateControl(0)), 0);
+    std::optional<uint64_t> during;
+    scripted::body = [&] {
+        uet_set_send_rate(10);
+        during = ccc.sendRate();
+    };
+    ccc.onEvent(ack(1), 1);
+    EXPECT_FALSE(during.has_value());
+    EXPECT_EQ(ccc.sendRate().value(), uint64_t(10) * 128 * 1024 * 1024);
+    EXPECT_EQ(ccc.counters().rate_updates, 1u);
+    EXPECT_FALSE(ccc.inError());
+}
+
+// A rate of 0 is invalid, not "no limit"; so is setting a rate without the
+// control.
+TEST_F(PcmRuntimeTest, InvalidSendRates) {
+    PcmCcc zero(load(withRateControl(0)), 0);
+    scripted::body = [] { uet_set_send_rate(0); };
+    zero.onEvent(ack(1), 1);
+    ASSERT_TRUE(zero.inError());
+    EXPECT_EQ(zero.fatalError()->value, PCM_ERR_ZERO_RATE);
+
+    PcmCcc no_control(scriptedAlgo(), 0);
+    scripted::body = [] { uet_set_send_rate(10); };
+    no_control.onEvent(ack(1), 1);
+    ASSERT_TRUE(no_control.inError());
+    EXPECT_EQ(no_control.fatalError()->value, PCM_ERR_NO_RATE_CONTROL);
+}
+
+TEST(PcmSignalsTest, RateUnitConversion) {
+    const int64_t unit = 128LL * 1024 * 1024;
+    EXPECT_EQ(pcmToSignalUnits(PcmUnit::RATE_128MIBS, 12500000000, PcmUnits::SPEC), 93);
+    EXPECT_EQ(pcmToSignalUnits(PcmUnit::RATE_128MIBS, unit - 1, PcmUnits::SPEC), 0);
+    EXPECT_EQ(pcmFromSignalUnits(PcmUnit::RATE_128MIBS, 93, PcmUnits::SPEC), 93 * unit);
+    EXPECT_EQ(pcmFromSignalUnits(PcmUnit::RATE_128MIBS, 7, PcmUnits::NATIVE), 7);
+    EXPECT_EQ(pcmFromSignalUnits(PcmUnit::TIME_128NS, 2, PcmUnits::SPEC), 256000);
+}
+
 // --- Calling the handler -------------------------------------------------------
 
 TEST_F(PcmRuntimeTest, CalledOnAckWithSignalsAndMask) {
@@ -530,6 +608,7 @@ TEST_F(PcmRuntimeTest, InvalidApiUseIsFatal) {
 TEST_F(PcmRuntimeTest, MacroOutsideHandlerAborts) {
     EXPECT_DEATH({ unsigned i = scripted::T_ACK; (void)i; }, "outside a running handler");
     EXPECT_DEATH(uet_set_cwnd(1), "outside a running handler");
+    EXPECT_DEATH(uet_set_send_rate(1), "outside a running handler");
 }
 
 // --- A complete handler ----------------------------------------------------------

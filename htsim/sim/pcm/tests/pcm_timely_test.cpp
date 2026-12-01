@@ -13,9 +13,8 @@ constexpr int64_t kMinCwnd = 4150;
 constexpr int64_t kMaxCwnd = 262926;
 constexpr int64_t kInitialCwnd = 49800;
 
-// timely.yaml with every parameter set to the values the tests were written
-// for (the TIMELY paper's T_LOW = 50 us, T_HIGH = 500 us, as 128-ns ticks), so
-// that tuning timely.yaml doesn't break them.
+// timely.yaml with every parameter set to the values these tests assume (the
+// TIMELY paper's T_LOW = 50 us, T_HIGH = 500 us), so tuning can't break them.
 PcmSpec timelySpec() {
     PcmSpec spec = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/timely.yaml");
     for (const char* p : {"P_MIN_CWND=4150", "P_MAX_CWND=262926", "P_INITIAL_CWND=49800",

@@ -48,6 +48,12 @@ enum class PcmUnits { SPEC, NATIVE };
 // would (docs/pcm-plan.md §7).
 int64_t pcmToSignalUnits(PcmUnit unit, int64_t value, PcmUnits units);
 
+// The reverse: a handler's value (e.g. a rate) to the simulator's units.
+int64_t pcmFromSignalUnits(PcmUnit unit, int64_t value, PcmUnits units);
+
+// One spec unit of rate (128 MiB/s, Table 3-109) in bytes per second.
+constexpr int64_t kPcmRateUnitBytesPerSec = 128LL * 1024 * 1024;
+
 // Returns the signal with this exact name, or nullptr if the name is not a
 // spec or vendor signal.
 const PcmSignalInfo* pcmFindSignal(const std::string& name);

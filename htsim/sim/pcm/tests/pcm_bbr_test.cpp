@@ -15,8 +15,8 @@ constexpr int64_t kInitialCwnd = 49800;
 
 class FakeBbrSender {
 public:
-    // bbr.yaml with every parameter set to the values the tests were written
-    // for, so that tuning bbr.yaml doesn't break them.
+    // bbr.yaml with every parameter set to the values these tests assume, so
+    // tuning can't break them.
     static PcmSpec spec() {
         PcmSpec s = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/bbr.yaml");
         for (const char* p : {"P_MSS=4150", "P_MIN_CWND=4150", "P_MAX_CWND=262926",

@@ -64,6 +64,8 @@ PcmAlgorithm::PcmAlgorithm(PcmSpec spec) : _spec(std::move(spec)) {
     for (size_t i = 0; i < _spec.controls.size(); i++)
         if (_spec.controls[i].name == "uet_tx_cwnd")
             _cwnd_control = i;
+        else if (_spec.controls[i].name == "uet_tx_send_rate")
+            _rate_control = i;
 }
 
 // ---------------------------------------------------------------------------
@@ -102,6 +104,10 @@ PcmCcc::PcmCcc(std::shared_ptr<const PcmAlgorithm> algo, PcmTime now, std::strin
         _variables.push_back(initialValue(v));
     if (auto c = _algo->cwndControl())
         _cwnd = _algo->spec().controls[*c].initial_value;
+    // initial_value 0 means no limit (docs/pcm-plan.md §7 item 29).
+    if (auto c = _algo->rateControl())
+        if (uint64_t v = _algo->spec().controls[*c].initial_value)
+            _send_rate = uint64_t(pcmFromSignalUnits(PcmUnit::RATE_128MIBS, int64_t(v), _units));
 }
 
 std::vector<PcmSignalUpdate> PcmCcc::timeSignals(PcmTime now) const {
@@ -275,6 +281,10 @@ void PcmCcc::commit(PcmTime now) {
             _cwnd = uint64_t(op.value);
             _counters.cwnd_updates++;
             break;
+        case Op::SEND_RATE:
+            _send_rate = uint64_t(pcmFromSignalUnits(PcmUnit::RATE_128MIBS, op.value, _units));
+            _counters.rate_updates++;
+            break;
         }
     }
     _ops.clear();
@@ -339,6 +349,26 @@ int PcmCcc::apiSetCwnd(unsigned value) {
     }
     Op op;
     op.kind = Op::CWND;
+    op.value = value;
+    _ops.push_back(op);
+    return 0;
+}
+
+int PcmCcc::apiSetSendRate(unsigned value) {
+    if (_error)
+        return -ENOTRECOVERABLE;
+    if (!_algo->rateControl()) {
+        fail(PcmErrorSource::IMPLEMENTATION, PCM_ERR_NO_RATE_CONTROL,
+             "uet_set_send_rate: the file declares no uet_tx_send_rate control");
+        return -ENOTRECOVERABLE;
+    }
+    // A rate of 0 is invalid, not "no limit" (docs/pcm-plan.md §7 item 29).
+    if (value == 0) {
+        fail(PcmErrorSource::IMPLEMENTATION, PCM_ERR_ZERO_RATE, "uet_set_send_rate(0)");
+        return -ENOTRECOVERABLE;
+    }
+    Op op;
+    op.kind = Op::SEND_RATE;
     op.value = value;
     _ops.push_back(op);
     return 0;
@@ -471,6 +501,9 @@ int uet_trigger_drop_mask(uint32_t* trigger_mask) {
 }
 
 int uet_set_cwnd(unsigned int value) { return currentOrAbort("uet_set_cwnd").apiSetCwnd(value); }
+int uet_set_send_rate(unsigned int value) {
+    return currentOrAbort("uet_set_send_rate").apiSetSendRate(value);
+}
 
 namespace {
 

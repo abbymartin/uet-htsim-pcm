@@ -1,0 +1,38 @@
+# A fixed send rate, for testing pacing (see constant_rate.cpp).
+cc_algorithm:
+  name: constant_rate
+  description: "Fixed send rate P_RATE; the window stays as the simulator sets it up"
+
+signal:
+  - name: uet_rx_ack
+    macro: T_ACK
+    accumulator: uet_op_sum
+    trigger:
+      op: wc
+      mode_refval: 1 0
+      arm_mode: continuous
+      action: invoke
+      invoke_deadline: 0
+  - name: uet_tx_req
+    macro: T_REQ
+    accumulator: uet_op_sum
+    trigger:
+      op: wc
+      mode_refval: 1 0
+      arm_mode: continuous
+      action: invoke
+      invoke_deadline: 0
+
+control:
+  # initial_value 0 keeps the window the simulator sets up for the flow.
+  - name: uet_tx_cwnd
+    initial_value: 0
+  # No limit until the first call (a nonzero value would depend on -pcm_units).
+  - name: uet_tx_send_rate
+    initial_value: 0
+
+parameter:
+  - macro: P_RATE
+    dtype: uint
+    value: 23
+    description: "Send rate in signal units: 128 MiB/s (23 is about 24.7 Gbit/s), or bytes/s with -pcm_units native"

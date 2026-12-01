@@ -28,11 +28,9 @@ what each scenario and metric is.
   `ai` job of `mixed` gets the best JCT of all algorithms (1067 µs, against
   1356 µs for NSCC). The cost is trims: 1.8× `pcm_dctcp`'s in `incast_8`, 1.1×
   in `incast_32`, 2.5× in `mixed`.
-- **`pcm_swift` and `pcm_timely`** were tuned for this network (see the
-  comments in `swift.yaml` and `timely.yaml`). With the papers' delay
-  thresholds (32 µs or more for Swift, 50 and 500 µs for TIMELY), no RTT here
-  was high enough to cut the window: Swift had 10-15× NSCC's trims, and
-  `incast_127` never finished with TIMELY. Now their JCTs are within 2% of
+- **`pcm_swift` and `pcm_timely`** use delay thresholds for this network
+  (`swift.yaml`, `timely.yaml`), chosen by sweeping them with `pcm_eval.py`
+  and `-pcm_param` on these scenarios (seeds 1-3). Their JCTs are within 2% of
   NSCC on the incasts and `mixed` (TIMELY: +13% on `incast_8`), and 9-12% above
   on the permutation.
   - Both are **unfair in large incasts**: Jain's index is 0.37 (Swift) and 0.53
@@ -41,9 +39,9 @@ what each scenario and metric is.
     others.
   - Swift still trims a lot: 3.9× NSCC in `incast_8`, 7.1× in `incast_32`,
     1.9× in `incast_127`.
-  - Both use a window. TIMELY is a rate algorithm in its paper, and Swift
-    paces when its window is below one packet; neither is possible until the
-    sender can limit its rate ([roadmap.md](roadmap.md), phase 2).
+  - Both use only a window. TIMELY is a rate algorithm in its paper, and
+    Swift paces when its window is below one packet
+    ([roadmap.md](roadmap.md), phase 2).
 - **`pcm_dcqcn`** is the slowest: +54% JCT on the permutation, +21% on
   `incast_8`. It is not tuned yet. Like TIMELY, it is a rate algorithm that
   sets a window here.

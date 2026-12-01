@@ -1301,7 +1301,8 @@ int main(int argc, char **argv) {
 
     if (UecSrc::_pcm_algorithm) {
         uint64_t ccc_count = 0, events = 0, calls = 0, deadline_calls = 0, timer_events = 0,
-                 cwnd_updates = 0, while_busy = 0, errors = 0;
+                 cwnd_updates = 0, rate_updates = 0, while_busy = 0, errors = 0;
+        bool has_rate = false;  // any CCC with a send rate control
         std::set<const PcmCcc*> seen;  // flows in a group share one CCC
         for (UecSrc* src : uec_srcs) {
             const PcmCcc* c = src->pcm();
@@ -1313,13 +1314,18 @@ int main(int argc, char **argv) {
             deadline_calls += c->counters().deadline_invocations;
             timer_events += c->counters().timer_events;
             cwnd_updates += c->counters().cwnd_updates;
+            rate_updates += c->counters().rate_updates;
+            has_rate = has_rate || c->algorithm().rateControl().has_value();
             while_busy += c->counters().requests_while_busy;
             errors += c->inError() ? 1 : 0;
         }
         cout << "PCM: CCCs: " << ccc_count << " Events: " << events << " Calls: " << calls
              << " DeadlineCalls: " << deadline_calls << " TimerEvents: " << timer_events
-             << " CwndUpdates: " << cwnd_updates << " RequestsWhileBusy: " << while_busy
-             << " Errors: " << errors << endl;
+             << " CwndUpdates: " << cwnd_updates;
+        // Only for algorithms with a rate control.
+        if (has_rate)
+            cout << " RateUpdates: " << rate_updates;
+        cout << " RequestsWhileBusy: " << while_busy << " Errors: " << errors << endl;
     }
     /*
     list <const Route*>::iterator rt_i;

@@ -13,8 +13,8 @@ namespace {
 constexpr int64_t kMtu = 4150;
 constexpr int64_t kMaxCwnd = 262926;
 
-// swift.yaml with every parameter set to the values the tests were written
-// for (Swift paper's delays), so that tuning swift.yaml doesn't break them.
+// swift.yaml with every parameter set to the values these tests assume (the
+// Swift paper's delays), so tuning can't break them.
 // Target delay: 156 + 4 * 23.85 ticks, plus flow scaling of up to 781.
 PcmSpec swiftSpec() {
     PcmSpec spec = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/swift.yaml");

@@ -23,8 +23,8 @@
      void advanceTicks(uint64_t ticks) {
          _now += ticks * 128000;
      }
-     // nscc.yaml with every parameter set to the values the tests were
-     // written for, so that tuning nscc.yaml doesn't break them.
+     // nscc.yaml with every parameter set to the values these tests assume,
+     // so tuning can't break them.
      static PcmSpec spec() {
          PcmSpec s = pcmLoadSpecFile(std::string(PCM_ALGORITHMS_DIR) + "/nscc.yaml");
          for (const char* p : {"P_MTU=4150", "P_MSS=4086", "P_TARGET_QDELAY=82",

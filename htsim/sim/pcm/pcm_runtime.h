@@ -57,6 +57,8 @@ public:
 
     // Index in spec().controls of the uet_tx_cwnd control, if the file has one.
     std::optional<size_t> cwndControl() const { return _cwnd_control; }
+    // Index in spec().controls of the uet_tx_send_rate control, if any.
+    std::optional<size_t> rateControl() const { return _rate_control; }
 
     // Macros the file defines but the handler doesn't use.
     const std::vector<std::string>& warnings() const { return _warnings; }
@@ -66,6 +68,7 @@ private:
     const PcmAlgorithmInfo* _info;
     std::vector<unsigned> _targets;
     std::optional<size_t> _cwnd_control;
+    std::optional<size_t> _rate_control;
     std::vector<std::string> _warnings;
 };
 
@@ -81,6 +84,8 @@ enum PcmImplementationError {
     PCM_ERR_NO_CWND_CONTROL,    // uet_set_cwnd without a uet_tx_cwnd control
     PCM_ERR_ZERO_CWND,          // uet_set_cwnd(0)
     PCM_ERR_NULL_POINTER,       // null pointer argument
+    PCM_ERR_NO_RATE_CONTROL,    // uet_set_send_rate without a uet_tx_send_rate control
+    PCM_ERR_ZERO_RATE,          // uet_set_send_rate(0)
 };
 
 // The CCC's single recorded fatal error (§3.6.18.7.3).
@@ -143,6 +148,9 @@ public:
     // initial_value. Empty if the file has no uet_tx_cwnd control.
     std::optional<uint64_t> cwnd() const { return _cwnd; }
 
+    // The send rate limit in bytes per second; empty means no limit.
+    std::optional<uint64_t> sendRate() const { return _send_rate; }
+
     bool inError() const { return _error.has_value(); }
     const std::optional<PcmFatalError>& fatalError() const { return _error; }
 
@@ -162,6 +170,7 @@ public:
         uint64_t deadline_invocations = 0;  // of which made because a deadline was reached
         uint64_t timer_events = 0;          // onTimer() calls
         uint64_t cwnd_updates = 0;          // uet_set_cwnd calls applied
+        uint64_t rate_updates = 0;          // uet_set_send_rate calls applied
         uint64_t requests_while_busy = 0;   // calls asked for while one was in
                                             // progress (asynchronous mode)
     };
@@ -181,6 +190,7 @@ public:
     int apiTriggerMask(PcmTriggerMask* out);
     int apiTriggerDropMask(uint32_t* out);
     int apiSetCwnd(unsigned value);
+    int apiSetSendRate(unsigned value);
     int apiGetVariable(unsigned idx, PcmDtype dtype, PcmValue* out);
     int apiSetVariable(unsigned idx, PcmValue value);
     void apiFatal(int reason);
@@ -200,7 +210,7 @@ private:
 
     // A change made by the handler, applied when it returns.
     struct Op {
-        enum Kind { SIGNAL_SET, SIGNAL_UPDATE, CWND } kind;
+        enum Kind { SIGNAL_SET, SIGNAL_UPDATE, CWND, SEND_RATE } kind;
         unsigned index = 0;
         int64_t value = 0;
     };
@@ -211,6 +221,7 @@ private:
     PcmSignalState _signals;
     std::vector<PcmValue> _variables;
     std::optional<uint64_t> _cwnd;
+    std::optional<uint64_t> _send_rate;  // bytes per second
     std::optional<PcmFatalError> _error;
 
     PcmTriggerMask _pending_mask = 0;  // fired since the last call

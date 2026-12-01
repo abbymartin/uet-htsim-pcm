@@ -17,7 +17,7 @@ Each algorithm is a YAML file plus a handler in `htsim/sim/pcm/algorithms/` (see
 
 All five have a first version (`nscc`, `swift`, `timely`, `dcqcn`, `bbr`), in
 the evaluation ([pcm-results.md](pcm-results.md)) and in `validate_pcm.txt`.
-Until the sender can limit its rate, the rate algorithms set a window instead.
+The rate algorithms set a window; moving them to the send rate is next.
 
 | Algorithm | Main signals | Output | Check against | State | Still to do |
 |---|---|---|---|---|---|
@@ -28,9 +28,10 @@ Until the sender can limit its rate, the rate algorithms set a window instead.
 | BBR | ACK bytes over time, RTT | rate and window | published BBR behaviour | window only | pacing (needs rate limiting) |
 
 Prerequisites, each its own commit:
-- **Rate limiting in the sender**, for `uet_set_send_rate()` (spec Table 3-119)
-  and the `uet_tx_send_rate` signal. Today the sender only enforces a window
-  (`UecSrc::can_send_NSCC`). This is the biggest single piece of phase 2.
+- **Rate limiting in the sender** (done): `uet_set_send_rate()` (spec Table
+  3-119), the `uet_tx_send_rate` signal, and pacing in `UecSrc`
+  ([pcm-plan.md](pcm-plan.md) §4.6). Next: move TIMELY and DCQCN to rates, and
+  add pacing to Swift (below one packet) and BBR.
 - **Remote service time** (`uet_rx_ack_svc`), if an algorithm needs it: the ACK
   field exists but is never set.
 

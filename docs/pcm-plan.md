@@ -71,11 +71,11 @@ defaults (1024-host fat tree, 100 Gbit/s, 4150 B packets).
 | `uet_tx_req`, `_req_bytes` | `sendNewPacket`, `sendRtxPacket` | |
 | `uet_tx_rto` | `rtxTimerExpired` | |
 | `uet_tx_cwnd`, `_inflight_bytes`, `_backlog_bytes` | every event | current values (§7 item 11); group totals for a flow group |
+| `uet_tx_send_rate` | every event, if the file has a `uet_tx_send_rate` control | the current rate limit, 0 for none (§7 items 29–30) |
 | `uet_time_current`, `_last_update` | timer events, and before each call | §7 item 10 |
 
-Not supported: `uet_rx_ack_svc` (the ACK field is never set), `uet_tx_send_rate`
-(needs rate limiting, phase 2), and receiver-side, credit, telegram and
-load-balancing signals. An ACK carries one ECN bit; since marked packets are
+Not supported: `uet_rx_ack_svc` (the ACK field is never set), and
+receiver-side, credit, telegram and load-balancing signals. An ACK carries one ECN bit; since marked packets are
 ACKed at once, counting marked ACKs approximates the fraction of marked bytes.
 
 ## 4. Design
@@ -193,7 +193,7 @@ a `UecPcmGroup` in `uec.cpp`:
 - **Sending.** A flow sends only if the group's bytes in flight plus the packet
   fit the group's window (`UecSrc::can_send_NSCC`). When room frees up, the
   flows take turns, one packet each (`UecPcmGroup::kick`).
-- **Ungrouped flows** keep their own CCC and run the same code as before.
+- **Ungrouped flows** have their own CCC; none of the group code runs for them.
 - **Checked by** `pcm_groups_check.sh`: two 2 MB flows from NIC 0 to NIC 15 with
   10-packet windows finish at 728 / 745 µs ungrouped and at 1569 / 1570 µs in one
   group, i.e. half the throughput each, finishing together.
@@ -209,6 +209,13 @@ a `UecPcmGroup` in `uec.cpp`:
   (ACK, NACK), after sending a packet, and on a retransmit timeout. A window set
   by the handler becomes the flow's (or group's) window.
 - **ERROR state:** the flow stops sending (§7 item 23).
+- **Send rate:** if the file has a `uet_tx_send_rate` control, a
+  `UecPcmPacer` spaces the flow's packets to the CCC's rate, in tandem with the
+  window: `can_send_NSCC` admits a packet only if both allow it (§7 item 31).
+  When the rate is what blocks, the pacer wakes the sender when it allows a
+  packet again. A flow group shares one pacer, as it shares one window. Flows
+  without a rate control have no pacer; only the window limits them. `constant_rate.yaml`
+  holds a fixed rate, for testing.
 
 ## 5. DCTCP and verification
 
@@ -356,7 +363,8 @@ file with no `invoke` trigger gets a warning.
     order when it returns. Local variables change at once.
 22. **Invalid operations** (values in `PcmImplementationError`): an index out of
     range; a variable function of the wrong `dtype`; `uet_set_cwnd` without a
-    `uet_tx_cwnd` control, or with 0; a null pointer. The spec leaves the list
+    `uet_tx_cwnd` control, or with 0; `uet_set_send_rate` without a
+    `uet_tx_send_rate` control, or with 0 (item 29); a null pointer. The spec leaves the list
     open (§3.6.18.7). Using the API outside a handler is a simulator bug and
     aborts.
 23. **The ERROR state only stops new packets**, including retransmissions. The
@@ -385,7 +393,27 @@ file with no `invoke` trigger gets a warning.
 28. Global variables (§3.6.18.6.2; and the `uet_update_variable_*` functions,
     which only update them), telegrams (§3.6.18.6.3), control packets
     (§3.6.18.6.4), load-balancing algorithms (§3.6.18.3), and the optional
-    controls other than `uet_set_cwnd`. Files using them fail to load.
+    controls other than `uet_set_send_rate`. Files using them fail to load.
+
+### Send rate
+
+29. **A send rate of 0.** The spec gives `uet_set_send_rate(unsigned value)`
+    (Table 3-119) and a default rate per algorithm (§3.6.18.8.1), but doesn't
+    say what 0 means. As for the window (item 19), `initial_value: 0` on the
+    `uet_tx_send_rate` control means the simulator's default: no rate limit.
+    `uet_set_send_rate(0)` is an invalid operation (item 22), like
+    `uet_set_cwnd(0)`. It doesn't mean "no limit" because in spec units any rate
+    below one unit (128 MiB/s, about 1.07 Gbit/s) truncates to 0: a flow cutting
+    its rate hard would then send at full speed. For no limit, a handler sets a
+    rate at or above line rate.
+30. **Rates are in 128 MiB/s in spec units** (Table 3-109), so a 100 Gbit/s link
+    is 93 units and each step is about 1.07 Gbit/s. With `-pcm_units native`,
+    rates are in bytes per second.
+31. **The rate is enforced by strict spacing.** The spec says only that the
+    rate limit "SHOULD apply in tandem with the cwnd limit" (§3.6.18.6.1). After
+    a packet of S bytes leaves at time t, the next may leave at t + S / rate,
+    with no burst allowance. A new rate applies at once to the time the next
+    packet may leave. Retransmissions are paced like new packets.
 
 ## 8. Commits
 

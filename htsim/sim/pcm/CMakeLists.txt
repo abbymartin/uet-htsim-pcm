@@ -18,6 +18,7 @@ target_link_libraries(htsim_pcm PRIVATE yaml-cpp::yaml-cpp)
 # library the linker would drop them.
 add_library(htsim_pcm_algorithms OBJECT
     algorithms/constant.cpp
+    algorithms/constant_rate.cpp
     algorithms/dctcp.cpp
     algorithms/dctcp_legacy.cpp
     algorithms/nscc.cpp
