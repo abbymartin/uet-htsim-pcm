@@ -105,10 +105,10 @@ Using binary: ./htsim_uec
 Experiment: PCM DCQCN 128 node incast 
 ==========================================
 Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/dcqcn.yaml 
-[PASS] Tail FCT 21307.6 us below the target of 22400 us
+[PASS] Tail FCT 21587.0 us below the target of 22700 us
 [PASS] Connection count 127
-FCT Spread 9734.65 -> 21307.6 ratio 2.188840893098365
-Summary: PCM: CCCs: 127 Events: 380796 Calls: 215017 DeadlineCalls: 0 TimerEvents: 49276 CwndUpdates: 215017 RequestsWhileBusy: 0 Errors: 0
+FCT Spread 11246.2 -> 21587.0 ratio 1.9194928064590704
+Summary: PCM: CCCs: 127 Events: 449906 Calls: 249317 DeadlineCalls: 0 TimerEvents: 49911 CwndUpdates: 0 RateUpdates: 249317 RequestsWhileBusy: 0 Errors: 0
 Using binary: ./htsim_uec
 
 

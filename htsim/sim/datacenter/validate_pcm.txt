@@ -77,7 +77,7 @@ connection_matrices/incast_128.cm
 !Param -sender_cc_only
 !Param -end 25000
 !Param -pcm ../pcm/algorithms/dcqcn.yaml
-!tailFCT 22400
+!tailFCT 22700
 connection_matrices/incast_128.cm
 !Experiment PCM BBR 128 node incast
 !Binary ./htsim_uec
