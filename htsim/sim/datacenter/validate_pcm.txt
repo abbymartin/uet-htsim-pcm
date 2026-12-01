@@ -56,7 +56,7 @@ connection_matrices/incast_128.cm
 !Param -sender_cc_only
 !Param -end 25000
 !Param -pcm ../pcm/algorithms/swift.yaml
-!tailFCT 22300
+!tailFCT 22150
 connection_matrices/incast_128.cm
 !Experiment PCM TIMELY 128 node incast
 !Binary ./htsim_uec

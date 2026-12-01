@@ -1,68 +1,35 @@
-# Swift-inspired delay-based congestion control over PCM CWND.
-#
-# Target delay:
-#   Base delay + flow-scaling delay + per-hop delay
-#
-# Flow scaling:
-#   Uses an inverse-square-root function of CWND in packets.
-#   Larger windows receive smaller flow-scaling delays.
-#
-# Congestion response:
-#   - RTT below target: additive increase on ACK.
-#   - RTT at or above target: bounded multiplicative decrease.
-#   - NACK with valid RTT: delay-based decrease if above target.
-#   - Invalid RTT: no congestion-window adjustment.
-#
-# State:
-#   - Per-connection smoothed RTT.
-#   - Timestamp of last multiplicative decrease.
-#
-# Timing:
-#   All delay parameters use 128-nanosecond PCM ticks.
-#
-# This is a Swift-inspired approximation using available PCM signals.
-#
-# Important differences from production Swift:
-#   - A single CWND is used rather than separate fabric and endpoint CWND.
-#   - RTT is treated as a combined delay measurement.
-#   - No explicit pacing mechanism for sub-packet CWND operation.
-#   - No dedicated retransmission-timeout or fast-recovery signal.
-#   - NACK handling is based on available RTT feedback.
-#   - The RTT decrease gate preserves the interval of the last decrease.
-#
-# ACK byte counts are interpreted as 256-byte units.
-# CWND is measured in bytes; target-delay scaling uses CWND / MSS.
+# Swift (see swift.cpp): a delay-based window, paced when below one packet.
 cc_algorithm:
   name: swift
-  description: "Swift delay-based congestion control using PCM CWND updates"
+  description: "Swift: delay-based window, paced below one packet"
 
 signal:
   - name: uet_rx_ack
     macro: T_ACK
     accumulator: uet_op_sum
     trigger: {op: wc, mode_refval: 1 0, arm_mode: continuous, action: invoke, invoke_deadline: 0}
-
   - name: uet_rx_ack_bytes
     macro: S_ACK_BYTES
     accumulator: uet_op_last
-
   - name: uet_rx_ack_rtt
     macro: S_ACK_RTT
     accumulator: uet_op_last
-
+  - name: uet_rx_ack_rtt  # changes only with a new sample
+    macro: S_ACK_RTT_SUM
+    accumulator: uet_op_sum
   - name: uet_rx_nack
     macro: T_NACK
     accumulator: uet_op_sum
     trigger: {op: wc, mode_refval: 1 0, arm_mode: continuous, action: invoke, invoke_deadline: 0}
-
   - name: uet_rx_nack_rtt
     macro: S_NACK_RTT
     accumulator: uet_op_last
-
+  - name: uet_rx_nack_rtt
+    macro: S_NACK_RTT_SUM
+    accumulator: uet_op_sum
   - name: uet_time_current
     macro: S_NOW
     accumulator: uet_op_last
-
   - name: uet_tx_cwnd
     macro: S_CWND
     accumulator: uet_op_last
@@ -70,17 +37,25 @@ signal:
 control:
   - name: uet_tx_cwnd
     initial_value: 0
+  # No limit until the first call.
+  - name: uet_tx_send_rate
+    initial_value: 0
+  # An ACK for every packet, so each RTT sample is for the packet just received.
+  - name: uet_tx_ack_per_packet
+    initial_value: 1
 
 variable:
+  - {macro: V_CWND, dtype: float, initial_value: 0.0}  # bytes, may be below P_MSS; 0 until the first call
   - {macro: V_SMOOTHED_RTT, dtype: uint, initial_value: 0}
   - {macro: V_LAST_DECREASE, dtype: uint, initial_value: 0}
   - {macro: V_HAS_DECREASED, dtype: uint, initial_value: 0}
-  - {macro: V_INITIALIZED, dtype: uint, initial_value: 0}
   - {macro: V_DECREASE_INTERVAL, dtype: uint, initial_value: 0}
+  - {macro: V_ACK_RTT_SUM, dtype: uint, initial_value: 0}  # S_ACK_RTT_SUM at the last sample
+  - {macro: V_NACK_RTT_SUM, dtype: uint, initial_value: 0}
 
 parameter:
   - {macro: P_MSS, dtype: uint, value: 4150}
-  - {macro: P_MIN_CWND, dtype: uint, value: 4150}
+  - {macro: P_MIN_CWND, dtype: float, value: 415, description: "Smallest window in bytes (0.1 packet)"}
   - {macro: P_MAX_CWND, dtype: uint, value: 262926}
   - {macro: P_INITIAL_CWND, dtype: uint, value: 49800}
 
@@ -98,3 +73,9 @@ parameter:
   - {macro: P_AI, dtype: float, value: 4.0}
   - {macro: P_BETA, dtype: float, value: 0.8}
   - {macro: P_MAX_MDF, dtype: float, value: 0.5}
+
+  # Rate of 1 byte per RTT tick in signal units: (1 B / 128 ns) / 128 MiB/s.
+  # With -pcm_units native (bytes per picosecond to bytes/s): 1e12.
+  - {macro: P_RATE_SCALE, dtype: float, value: 0.058207660913467407}
+  # Rate set when the window is one packet or more: far above line rate.
+  - {macro: P_MAX_RATE, dtype: uint, value: 1000000}

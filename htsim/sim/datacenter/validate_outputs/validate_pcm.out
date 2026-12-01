@@ -75,10 +75,10 @@ Using binary: ./htsim_uec
 Experiment: PCM Swift 128 node incast 
 ==========================================
 Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/swift.yaml 
-[PASS] Tail FCT 21254.1 us below the target of 22300 us
+[PASS] Tail FCT 21091.7 us below the target of 22150 us
 [PASS] Connection count 127
-FCT Spread 1178.74 -> 21254.1 ratio 18.031202809779934
-Summary: PCM: CCCs: 127 Events: 357700 Calls: 178801 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 178801 RequestsWhileBusy: 0 Errors: 0
+FCT Spread 1158.85 -> 21091.7 ratio 18.20054364240411
+Summary: PCM: CCCs: 127 Events: 295464 Calls: 147711 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 147711 RateUpdates: 147711 RequestsWhileBusy: 0 Errors: 0
 Using binary: ./htsim_uec
 
 
