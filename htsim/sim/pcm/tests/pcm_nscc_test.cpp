@@ -53,6 +53,14 @@
          });
      }
 
+     // An ACK without an RTT sample, as the sender gives for retransmissions.
+     void ackWithoutRtt(int64_t ack_units) {
+         deliver({{pcmFindSignal("uet_rx_ack"), 1},
+                  {pcmFindSignal("uet_rx_ack_bytes"), ack_units},
+                  {pcmFindSignal("uet_rx_ack_ecn"), 0}});
+     }
+     double avgDelay() const { return std::get<double>(_ccc.variable(1)); }  // V_AVG_DELAY
+
      // Vendor NACK bytes are raw bytes, not 256-byte units.
      void nack(int64_t bytes = kMtu) {
          deliver({
@@ -339,4 +347,16 @@ TEST(PcmNsccTest, SuppressionCounterIsBounded) {
 
     EXPECT_LE(ignored, threshold);
     EXPECT_FALSE(s.ccc().inError());
+}
+
+// An ACK without a new RTT sample must not feed the last sample into the
+// average delay again.
+TEST(PcmNsccTest, AckWithoutRttSampleKeepsAverageDelay) {
+    FakeNsccSender s(10 * kMtu);
+    s.ack(16, false, kBaseRtt);
+    s.ack(16, false, kBaseRtt + 40);
+    const double after = s.avgDelay();
+    ASSERT_GT(after, 0.0);
+    s.ackWithoutRtt(16);
+    EXPECT_DOUBLE_EQ(s.avgDelay(), after);
 }

@@ -65,10 +65,10 @@ Using binary: ./htsim_uec
 Experiment: PCM NSCC 128 node incast 
 ==========================================
 Running ./htsim_uec -tm connection_matrices/incast_128.cm -sender_cc_only -end 25000 -pcm ../pcm/algorithms/nscc.yaml 
-[PASS] Tail FCT 21036.7 us below the target of 22100 us
+[PASS] Tail FCT 21033.1 us below the target of 22100 us
 [PASS] Connection count 127
-FCT Spread 10879.8 -> 21036.7 ratio 1.9335557638927188
-Summary: PCM: CCCs: 127 Events: 270339 Calls: 135126 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 135126 RequestsWhileBusy: 0 Errors: 0
+FCT Spread 10825.2 -> 21033.1 ratio 1.9429756494106343
+Summary: PCM: CCCs: 127 Events: 269929 Calls: 134907 DeadlineCalls: 0 TimerEvents: 0 CwndUpdates: 134907 RequestsWhileBusy: 0 Errors: 0
 Using binary: ./htsim_uec
 
 
