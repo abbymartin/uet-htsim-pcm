@@ -216,6 +216,9 @@ a `UecPcmGroup` in `uec.cpp`:
   packet again. A flow group shares one pacer, as it shares one window. Flows
   without a rate control have no pacer; only the window limits them. `constant_rate.yaml`
   holds a fixed rate, for testing.
+- **ACK per packet:** with `uet_set_ack_per_packet(1)` or a
+  `uet_tx_ack_per_packet` control with `initial_value: 1`, every packet the
+  CCC sends sets the ACK-request bit (§7 item 32).
 
 ## 5. DCTCP and verification
 
@@ -364,7 +367,8 @@ file with no `invoke` trigger gets a warning.
 22. **Invalid operations** (values in `PcmImplementationError`): an index out of
     range; a variable function of the wrong `dtype`; `uet_set_cwnd` without a
     `uet_tx_cwnd` control, or with 0; `uet_set_send_rate` without a
-    `uet_tx_send_rate` control, or with 0 (item 29); a null pointer. The spec leaves the list
+    `uet_tx_send_rate` control, or with 0 (item 29); `uet_set_ack_per_packet`
+    without a `uet_tx_ack_per_packet` control; a null pointer. The spec leaves the list
     open (§3.6.18.7). Using the API outside a handler is a simulator bug and
     aborts.
 23. **The ERROR state only stops new packets**, including retransmissions. The
@@ -393,7 +397,8 @@ file with no `invoke` trigger gets a warning.
 28. Global variables (§3.6.18.6.2; and the `uet_update_variable_*` functions,
     which only update them), telegrams (§3.6.18.6.3), control packets
     (§3.6.18.6.4), load-balancing algorithms (§3.6.18.3), and the optional
-    controls other than `uet_set_send_rate`. Files using them fail to load.
+    controls other than `uet_set_send_rate` and `uet_set_ack_per_packet`.
+    Files using them fail to load.
 
 ### Send rate
 
@@ -414,6 +419,33 @@ file with no `invoke` trigger gets a warning.
     a packet of S bytes leaves at time t, the next may leave at t + S / rate,
     with no burst allowance. A new rate applies at once to the time the next
     packet may leave. Retransmissions are paced like new packets.
+
+### ACK per packet
+
+32. **`uet_set_ack_per_packet` asks the target to ACK every packet.** The spec
+    has one setter (Table 3-119: "every packet should be ACKed") but two
+    signals: `uet_tx_ack_per_packet` ("ACK every packet (local at RX engine)")
+    and `uet_tx_remote_ack_per_packet` ("request an ACK per packet from
+    target"). Our CCCs are at the sender, so the setter and the
+    `uet_tx_ack_per_packet` control set the ACK-request bit on every packet the
+    CCC sends; the target then ACKs each one at once, and each ACK's RTT is for
+    the packet that just arrived. Without it, the target ACKs about every
+    16 KB. Retransmissions always request an ACK.
+
+### Limits
+
+33. **Rates below one spec unit can't be expressed.** A rate is a whole number
+    of 128 MiB/s units (item 30), and 0 is invalid, so the lowest rate is about
+    1.07 Gbit/s. In a 127-to-1 incast the fair share (about 0.79 Gbit/s) rounds
+    up, so rates alone can't keep the flows below the link; TIMELY and DCQCN
+    rely on NACKs cutting the rate there. Native units have no such limit.
+34. **The receiver window penalty also shrinks PCM windows.** With
+    receiver-based congestion control and `-oversubscribed_cc`, the sender
+    lowers a flow's window on ACKs that carry a penalty (`uec.cpp`, before the
+    handler runs). For algorithms that never set a window (TIMELY, DCQCN), the
+    window then only shrinks. The spec's matching control,
+    `uet_rx_cwnd_penalty`, isn't supported; no PCM run here uses
+    receiver-based congestion control.
 
 ## 8. Commits
 
