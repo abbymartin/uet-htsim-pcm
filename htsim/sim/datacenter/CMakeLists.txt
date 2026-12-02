@@ -77,5 +77,7 @@ if ( ENABLE_TESTS )
     # The PCM evaluation: metrics, scenario matrices, and two short runs.
     add_test(NAME pcm_eval_check COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/pcm_eval_test.py)
     set_tests_properties(pcm_eval_check PROPERTIES LABELS "integration" TIMEOUT 300)
+    add_test(NAME pcm_sweep_check COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sweep_test.py)
+    set_tests_properties(pcm_sweep_check PROPERTIES LABELS "unit")
 endif()
 

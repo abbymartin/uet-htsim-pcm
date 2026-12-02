@@ -11,7 +11,7 @@ It covers phase 3 (scenarios) and the first part of phase 4 (metrics) of
 Build first (see [AGENTS.md](../AGENTS.md)). Then, from `htsim/sim/datacenter/`:
 
 ```bash
-./pcm_eval.py                                   # all scenarios, 9 algorithms, seeds 1,2,3
+./pcm_eval.py                                   # all scenarios, 8 algorithms, seeds 1,2,3
 ./pcm_eval.py --scenarios incast_8,mixed --seeds 1
 ./pcm_eval.py --algo dctcp='-sender_cc_algo dctcp' \
               --algo pcm_dctcp='-pcm ../pcm/algorithms/dctcp.yaml'
@@ -22,16 +22,15 @@ Build first (see [AGENTS.md](../AGENTS.md)). Then, from `htsim/sim/datacenter/`:
 ```
 
 - Each `--algo NAME=OPTIONS` gives `htsim_uec` options. The first `--algo`
-  replaces the default set: `nscc` and `dctcp` (built-in), and the PCM
-  algorithms `pcm_dctcp`, `pcm_dctcp_a0` (DCTCP with `alpha` starting at 0,
-  tuned; `pcm_dctcp` starts at 1, as in Linux), `pcm_nscc`, `pcm_swift`,
-  `pcm_timely`, `pcm_dcqcn` and `pcm_bbr`.
+  replaces the default set: `nscc` and `dctcp` (built-in, for comparing the
+  PCM ports with them), and the PCM algorithms with their shipped parameters:
+  `pcm_dctcp`, `pcm_nscc`, `pcm_swift`, `pcm_timely`, `pcm_dcqcn` and `pcm_bbr`.
 - To try other parameter values, add `-pcm_param NAME=VALUE` to an algorithm's
   options, e.g. `--algo t250='-pcm ../pcm/algorithms/timely.yaml -pcm_param P_T_HIGH=250'`.
 - Paths in the options are relative to `datacenter/`.
 - The script adds `-sender_cc_only`, `-tm`, `-end`, `-seed`, `-o` and the
   queue-logging options. Do not give them in `--algo`.
-- The full default set (162 runs) takes a few minutes on many cores.
+- The full default set (240 runs) takes about 6 minutes on many cores.
   `--jobs N` sets the number of parallel runs.
 - `--no-queues` skips queue logging. Then the `q_*` metrics are empty.
 
@@ -91,35 +90,33 @@ Notes:
 
 ## 3. Scenarios
 
-All scenarios use the default fat tree of `htsim_uec` for 128 hosts: 3 tiers,
-4 hosts for each ToR switch, 100 Gbit/s links, no oversubscription. All flows
-start at time 0. The base RTT is 14 µs. The starting window is 257 KB
-(1.5 times the bandwidth-delay product).
+Each scenario models a workload. All use the default fat tree of `htsim_uec`
+for 128 hosts: 3 tiers, 4 hosts for each ToR switch, 100 Gbit/s links, no
+oversubscription. The base RTT is 14 µs. The starting window is 257 KB (1.5
+times the bandwidth-delay product).
 
 | Scenario | Flows | What it models |
 |---|---|---|
 | `incast_8` | 8 senders, 1 MB each, to one host | Small incast, as in the paper's reaction-delay test (paper §7.3). |
 | `incast_32` | 32 senders, 1 MB each, to one host | Medium incast. |
 | `incast_127` | All other 127 hosts, 1 MB each, to one host | Very large incast: heavy trimming shows handler errors that small runs do not show. |
-| `permutation` | Each host sends 2 MB to one host and receives one flow | Many-to-many with no shared receiver. The load is in the fabric. |
-| `alltoall` | 8 groups of 16 hosts. In each group, each host sends 512 KB to each other host. | Many-to-many with a 15-to-1 incast at each receiver, as in an all-to-all collective. |
-| `mixed` | Job `ai`: all-to-all in 4 groups of 16 hosts, 512 KB for each pair. Job `storage`: 16 hosts send 1 MB each to one `ai` host. Job `bg`: 48 hosts each send 4 MB to a different `ai` host. | An AI job that shares links with storage and background traffic. Each job is a PCM flow group, so you can give each one its own algorithm with `-pcm_ccc`. |
+| `permutation` | Each host sends 2 MB to one host and receives one flow | Bulk transfer with no shared receiver. The load is in the fabric. |
+| `alltoall_p1` | 8 groups of 16 hosts. Each host sends 512 KB to each other host of its group, one flow at a time. | An all-to-all collective as a pairwise exchange. |
+| `alltoall_p2` | As `alltoall_p1`, two flows at a time for each host | The same with more overlap between flows. |
+| `allreduce_ring` | 8 rings of 16 hosts reduce 16 MB: 30 steps; in each, every host sends 1 MB to the next once it has the previous step's data | Ring allreduce, as in data-parallel training. Latency-bound: little congestion. |
+| `allreduce_ring_c4` | As `allreduce_ring`, with the buffer split over 4 rings with different host orders, run at once | Ring allreduce with several channels, as collective libraries do. Congested. |
+| `allreduce_butterfly` | 8 groups of 16 hosts; 8 steps exchanging 8, 4, 2, 1, 1, 2, 4, 8 MB with a partner at a growing distance | Recursive halving and doubling allreduce. |
+| `mixed` | Job `ai`: as `alltoall_p2` on 64 hosts (4 groups of 16). Job `storage`: 16 hosts send 1 MB each to one `ai` host. Job `bg`: 48 hosts each send 4 MB to a different `ai` host. | An AI job that shares links with storage and background traffic. Each job is a PCM flow group, so each can have its own algorithm (`-pcm_ccc`). |
 
-All flows are larger than the starting window, so the congestion control can
-change how they send.
+The collectives chain flows with `send_done_trigger`: a flow starts when the
+flow before it has sent all its data and had it acknowledged. (`htsim_uec`'s
+sink never fires `recv_done_trigger`.) A collective's JCT therefore includes
+every step.
 
-**`alltoall` says little about the congestion control.** Built-in DCTCP,
-`pcm_dctcp_a0` and a fixed window that never changes (`constant.yaml`) give
-exactly the same run there: the same finish times and the same trims. The
-likely reason: each host starts 15 flows at once, with a 257 KB window each,
-so about 3.8 MB waits to leave its 100 Gbit/s link. Packets leave the host one
-after the other at link speed, whatever the windows are. A window cut changes
-this only if the 15 flows together hold less than one BDP, about 3 packets per
-flow. Algorithms that cut that far (BBR, Swift) get different results; the
-others tie. So a tie or a small difference in the `alltoall` table does not
-mean that two algorithms are equally good. A scenario with fewer flows at once
-for each sender (staggered starts, or steps chained with `trigger`) would fix
-this.
+Each scenario was checked to depend on the congestion control: a fixed window
+(`constant.yaml`) gives clearly different results from the algorithms. An
+earlier all-to-all, with all 15 flows of a host started at once, failed this
+check (each host's own link limited it) and was removed.
 
 In each PCM flow group, each pair of hosts has only one flow. Thus each flow
 has its own CCC, and the built-in algorithms (which ignore `ccc`) see the same
@@ -135,8 +132,48 @@ script always writes the same files. To add a scenario:
 3. Run `ctest`. `pcm_eval_check` makes sure that the matrices agree with the
    generator.
 
-## 4. Tests
+## 4. Tuning parameters (`pcm_sweep.py`)
 
-`pcm_eval_test.py` is part of `ctest` (`pcm_eval_check`, about 3 s). It tests
+`pcm_sweep.py` tunes one PCM algorithm's parameters for each scenario. It runs
+`pcm_eval.py` with `-pcm_param` values on tuning seeds (1,2,3), picks the best
+setting for each scenario and one setting best over all scenarios (the
+geometric mean of each scenario's metric relative to the defaults), and then
+runs the defaults and the chosen settings on held-out test seeds (4,5,6). The
+settings come from one of:
+
+| Option | Settings |
+|---|---|
+| `--param P=v1,v2,...` (repeatable) | Every combination (a grid). |
+| `--param ...` with `--one-at-a-time` | Each value of each parameter, the others at their defaults: shows which parameters matter. |
+| `--random N --range P=LOW:HIGH[:log][:int]` | N settings drawn at random (seed `--search-seed`). |
+
+The defaults are always one of the settings. `--screen K` runs every setting on
+the first tuning seed, then only the best K for each scenario (and overall) on
+all tuning seeds. `--metric [SCENARIO=]METRIC` and `--job SCENARIO=JOB` choose
+what to tune for (default: the JCT of all flows).
+
+```bash
+./pcm_sweep.py --pcm ../pcm/algorithms/nscc.yaml --random 40 --screen 4 \
+    --range P_TARGET_QDELAY=30:250:log:int --range P_MAX_CWND=131463:350568:int \
+    --scenarios permutation,alltoall_p2,mixed --job mixed=ai
+```
+
+It writes `sweep.md` (defaults vs. best overall vs. best for the scenario, on
+the test seeds), `sweep.csv` (every setting's tuning result) and the
+`pcm_eval.py` outputs, to `pcm_sweep_out/` (or `--out`).
+
+## 5. Case studies and figures
+
+`pcm_case_studies.sh` runs the case studies of [pcm-results.md](pcm-results.md)
+(about 3 hours) into `pcm_sweep_out/case_studies/`, and `pcm_plots.py` draws
+their figures into `docs/figures/` (`--slides` for slide versions). Drawing
+needs matplotlib, e.g. in a virtual environment at the repository root:
+`python3 -m venv .venv && .venv/bin/pip install matplotlib`.
+`./pcm_case_studies.sh plots` redraws the figures from saved results.
+
+## 6. Tests
+
+`pcm_eval_test.py` is part of `ctest` (`pcm_eval_check`, about 4 s). It tests
 the metric functions, the scenario matrices, and two short runs: `incast_8`,
-and `mixed` with one algorithm for each group.
+and `mixed` with one algorithm for each group. `pcm_sweep_test.py`
+(`pcm_sweep_check`) tests how `pcm_sweep.py` makes and chooses settings.
