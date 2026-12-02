@@ -6,9 +6,9 @@ Phases 2–4 of the project proposal. Phase 1 is described in
 | Phase | Goal | Depends on |
 |---|---|---|
 | 1 | PCM runtime in htsim, verified with DCTCP (done) | — |
-| 2 | More congestion-control algorithms on PCM | 1 |
-| 3 | Simulation scenarios modelled on AI workloads (first set done: [pcm-eval.md](pcm-eval.md)) | 1 (can start in parallel with 2) |
-| 4 | Data collection and analysis (runner and metrics done: [pcm-eval.md](pcm-eval.md)) | 2, 3 |
+| 2 | More congestion-control algorithms on PCM (done: NSCC, Swift, TIMELY, DCQCN, BBR) | 1 |
+| 3 | Simulation scenarios modelled on AI workloads (done: incasts, chained collectives, a shared network; [pcm-eval.md](pcm-eval.md)) | 1 (can start in parallel with 2) |
+| 4 | Data collection and analysis (done: runner, tuning tool, three case studies; [pcm-results.md](pcm-results.md)) | 2, 3 |
 
 ## Phase 2: more algorithms
 
