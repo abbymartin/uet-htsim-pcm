@@ -22,6 +22,7 @@ import argparse
 import csv
 import itertools
 import math
+import random
 import os
 import re
 import subprocess
@@ -43,6 +44,53 @@ def grid(params):
     for i, values in enumerate(itertools.product(*params.values()), 1):
         configs.append((f"c{i:03d}", dict(zip(names, values))))
     return configs
+
+
+def one_at_a_time(params):
+    """The defaults, then each value of each parameter with the others at their
+    defaults."""
+    configs = [("default", {})]
+    for name, values in params.items():
+        for v in values:
+            configs.append((f"c{len(configs):03d}", {name: v}))
+    return configs
+
+
+def draw(ranges, n, seed):
+    """The defaults, then `n` settings drawn at random from `ranges`:
+    {param: (low, high, log, integer)}."""
+    rng = random.Random(seed)
+    configs = [("default", {})]
+    for i in range(1, n + 1):
+        values = {}
+        for name, (lo, hi, log, integer) in ranges.items():
+            v = math.exp(rng.uniform(math.log(lo), math.log(hi))) if log else rng.uniform(lo, hi)
+            values[name] = str(round(v)) if integer else f"{v:.6g}"
+        configs.append((f"c{i:03d}", values))
+    return configs
+
+
+def shortlist(score, scenarios, configs, metric_of, k):
+    """The defaults, plus the best `k` settings for each scenario and the best `k`
+    overall, by `score` (used to screen settings on one seed)."""
+    keep = {"default"}
+    for s in scenarios:
+        d = DIRECTION[metric_of(s)]
+        ok = [n for n, _ in configs if score.get((s, n)) is not None]
+        ok.sort(key=lambda n: score[(s, n)], reverse=(d == "max"))
+        keep.update(ok[:k])
+    geo = {}
+    for name, _ in configs:
+        logs = []
+        for s in scenarios:
+            v, base = score.get((s, name)), score.get((s, "default"))
+            if v is None or not base or v <= 0:
+                break
+            logs.append(math.log(v / base if DIRECTION[metric_of(s)] == "min" else base / v))
+        else:
+            geo[name] = sum(logs) / len(logs)
+    keep.update(sorted(geo, key=geo.get)[:k])
+    return [(n, v) for n, v in configs if n in keep]
 
 
 def scores(rows, metric_of, job_of):
@@ -162,9 +210,26 @@ def parse_params(p, raw):
         if not sep or not re.fullmatch(r"P_[A-Z0-9_]+", name) or name in params or not vals:
             p.error(f"bad or repeated --param {a!r}: use P_NAME=v1,v2,...")
         params[name] = vals.split(",")
-    if not params:
-        p.error("give at least one --param")
     return params
+
+
+def parse_ranges(p, raw):
+    """{param: (low, high, log, integer)} from P_NAME=LOW:HIGH[:log][:int]."""
+    ranges = {}
+    for a in raw or []:
+        name, sep, spec = a.partition("=")
+        parts = spec.split(":")
+        flags = set(parts[2:])
+        try:
+            lo, hi = float(parts[0]), float(parts[1])
+        except (ValueError, IndexError):
+            lo = hi = None
+        if (not sep or not re.fullmatch(r"P_[A-Z0-9_]+", name) or name in ranges
+                or lo is None or not lo < hi or flags - {"log", "int"}
+                or ("log" in flags and lo <= 0)):
+            p.error(f"bad or repeated --range {a!r}: use P_NAME=LOW:HIGH[:log][:int]")
+        ranges[name] = (lo, hi, "log" in flags, "int" in flags)
+    return ranges
 
 
 def parse_per_scenario(p, raw, scenarios, what, check):
@@ -183,7 +248,17 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--pcm", required=True, help="the algorithm's YAML file")
     p.add_argument("--param", action="append", metavar="P_NAME=v1,v2,...",
-                   help="values to try for a parameter; repeatable (all combinations)")
+                   help="values to try for a parameter; repeatable (all combinations, "
+                        "or each alone with --one-at-a-time)")
+    p.add_argument("--one-at-a-time", action="store_true",
+                   help="vary one --param at a time, the others at their defaults")
+    p.add_argument("--range", action="append", metavar="P_NAME=LOW:HIGH[:log][:int]",
+                   help="a range to draw from with --random; repeatable")
+    p.add_argument("--random", type=int, metavar="N", help="draw N settings from the --range values")
+    p.add_argument("--search-seed", type=int, default=1, help="seed for --random (default 1)")
+    p.add_argument("--screen", type=int, metavar="K",
+                   help="run every setting on the first tuning seed, then only the best K "
+                        "per scenario and overall on the other tuning seeds")
     p.add_argument("--extra", default="", help="more htsim_uec options for every run")
     p.add_argument("--scenarios", default=",".join(pcm_eval.SCENARIOS),
                    help="comma-separated (default: all)")
@@ -205,6 +280,12 @@ def main():
         if s not in pcm_eval.SCENARIOS:
             p.error(f"unknown scenario {s}")
     params = parse_params(p, args.param)
+    ranges = parse_ranges(p, args.range)
+    if args.random:
+        if params or not ranges:
+            p.error("--random takes --range, not --param")
+    elif ranges or not params:
+        p.error("give --param values (or --range with --random)")
     metrics = parse_per_scenario(p, args.metric, scenarios, "metric", lambda v: v in DIRECTION)
     jobs = parse_per_scenario(p, args.job, scenarios, "job", lambda v: bool(v))
     if None in jobs:
@@ -219,17 +300,29 @@ def main():
         p.error("tuning and test seeds must differ")
 
     os.makedirs(args.out, exist_ok=True)
-    configs = grid(params)
+    if args.random:
+        configs = draw(ranges, args.random, args.search_seed)
+    elif args.one_at_a_time:
+        configs = one_at_a_time(params)
+    else:
+        configs = grid(params)
+    names = list(ranges or params)
+    tuned = configs
+    if args.screen and len(tune_seeds) > 1:
+        rows, _ = run_eval(os.path.join(args.out, "screen"), scenarios, tune_seeds[:1],
+                           eval_args(args.pcm, args.extra, configs), args.jobs, args.queues)
+        tuned = shortlist(scores(rows, metric_of, job_of), scenarios, configs, metric_of,
+                          args.screen)
     rows, _ = run_eval(os.path.join(args.out, "tune"), scenarios, tune_seeds,
-                       eval_args(args.pcm, args.extra, configs), args.jobs, args.queues)
+                       eval_args(args.pcm, args.extra, tuned), args.jobs, args.queues)
     tune = scores(rows, metric_of, job_of)
     with open(os.path.join(args.out, "sweep.csv"), "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["config", *params, *scenarios])
-        for name, values in configs:
-            w.writerow([name, *(values.get(k, "default") for k in params),
+        w.writerow(["config", *names, *scenarios])
+        for name, values in tuned:
+            w.writerow([name, *(values.get(k, "default") for k in names),
                         *(tune.get((s, name)) for s in scenarios)])
-    per, overall = choose(tune, scenarios, configs, metric_of)
+    per, overall = choose(tune, scenarios, tuned, metric_of)
 
     chosen = ["default"] + sorted({c for c in [overall, *per.values()] if c and c != "default"})
     test_configs = [(n, v) for n, v in configs if n in chosen]

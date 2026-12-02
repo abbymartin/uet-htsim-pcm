@@ -50,8 +50,6 @@ ALGORITHMS = {
     "nscc": "-sender_cc_algo nscc",
     "dctcp": "-sender_cc_algo dctcp",
     "pcm_dctcp": "-pcm ../pcm/algorithms/dctcp.yaml",
-    # Tuned: alpha starts at 0 instead of Linux's 1 (see dctcp.yaml).
-    "pcm_dctcp_a0": "-pcm ../pcm/algorithms/dctcp.yaml -pcm_param P_ALPHA_INIT=0",
     "pcm_nscc": "-pcm ../pcm/algorithms/nscc.yaml",
     "pcm_swift": "-pcm ../pcm/algorithms/swift.yaml",
     "pcm_timely": "-pcm ../pcm/algorithms/timely.yaml",

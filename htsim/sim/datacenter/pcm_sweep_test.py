@@ -54,6 +54,33 @@ class Selection(unittest.TestCase):
         self.assertEqual(per["a"], "c001")
         self.assertEqual(overall, "c001")
 
+    def test_one_at_a_time_varies_one_parameter(self):
+        g = pcm_sweep.one_at_a_time({"P_A": ["1", "2"], "P_B": ["x"]})
+        self.assertEqual([v for _, v in g], [{}, {"P_A": "1"}, {"P_A": "2"}, {"P_B": "x"}])
+
+    def test_draw_is_reproducible_and_within_ranges(self):
+        ranges = {"P_A": (1.0, 100.0, True, False), "P_B": (10.0, 20.0, False, True)}
+        a = pcm_sweep.draw(ranges, 20, 7)
+        self.assertEqual(a, pcm_sweep.draw(ranges, 20, 7))
+        self.assertEqual(a[0], ("default", {}))
+        for _, v in a[1:]:
+            self.assertTrue(1 <= float(v["P_A"]) <= 100)
+            self.assertTrue(10 <= int(v["P_B"]) <= 20)
+
+    def test_shortlist_keeps_defaults_and_the_best(self):
+        configs = [("default", {}), ("c001", {}), ("c002", {}), ("c003", {})]
+        sc = {("a", "default"): 100, ("a", "c001"): 50, ("a", "c002"): 90, ("a", "c003"): 95,
+              ("b", "default"): 100, ("b", "c001"): 130, ("b", "c002"): 80, ("b", "c003"): 99}
+        kept = [n for n, _ in pcm_sweep.shortlist(sc, ["a", "b"], configs, JCT, 1)]
+        self.assertEqual(kept, ["default", "c001", "c002"])
+
+    def test_rejects_bad_ranges(self):
+        for bad in ("P_X=5:1", "P_X=0:1:log", "P_X=1:2:cube", "X=1:2"):
+            r = subprocess.run([sys.executable, os.path.join(HERE, "pcm_sweep.py"),
+                                "--pcm", "x.yaml", "--random", "3", "--range", bad],
+                               capture_output=True)
+            self.assertEqual(r.returncode, 2, bad)
+
     def test_rejects_overlapping_seeds(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "pcm_sweep.py"),
                             "--pcm", "x.yaml", "--param", "P_X=1",

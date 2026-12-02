@@ -16,3 +16,5 @@ idmap.txt
 build/
 pcm_eval_out/
 pcm_sweep_out/
+.venv/
+!docs/figures/*.png
