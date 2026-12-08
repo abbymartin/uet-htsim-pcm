@@ -22,6 +22,7 @@ add_library(htsim_pcm_algorithms OBJECT
     algorithms/dctcp.cpp
     algorithms/dctcp_legacy.cpp
     algorithms/nscc.cpp
+    algorithms/nscc_legacy.cpp
     algorithms/dcqcn.cpp
     algorithms/swift.cpp
     algorithms/timely.cpp
@@ -64,6 +65,17 @@ if ( ENABLE_TESTS )
     target_compile_definitions(pcm_nscc_test PRIVATE
         PCM_ALGORITHMS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/algorithms")
     gtest_discover_tests(pcm_nscc_test
+        PROPERTIES LABELS "unit"
+        PROPERTIES TIMEOUT 60
+    )
+
+    # nscc_legacy (the exact port of the built-in NSCC) tests.
+    add_executable(pcm_nscc_legacy_test tests/pcm_nscc_legacy_test.cpp)
+    target_link_libraries(pcm_nscc_legacy_test PRIVATE
+        htsim_pcm_algorithms gtest_main)
+    target_compile_definitions(pcm_nscc_legacy_test PRIVATE
+        PCM_ALGORITHMS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/algorithms")
+    gtest_discover_tests(pcm_nscc_legacy_test
         PROPERTIES LABELS "unit"
         PROPERTIES TIMEOUT 60
     )

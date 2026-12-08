@@ -232,6 +232,7 @@ a `UecPcmGroup` in `uec.cpp`:
 |---|---|
 | `constant` | A fixed window, like `-sender_cc_algo constant`. The smallest example. |
 | `dctcp_legacy` | A line-for-line port of htsim's built-in DCTCP (no α; cuts a third of the ACKed bytes per marked ACK). Native units. |
+| `nscc_legacy` | A line-for-line port of htsim's built-in NSCC, to compare PCM with built-in code ([pcm-results.md](pcm-results.md) §5). Native units; with `-pcm_units spec -pcm_param P_SPEC_ONLY=1` it uses only the spec's units and signals. Its parameters are for the evaluation network; another network needs `-pcm_param P_NETWORK_RTT` (and `P_LINKSPEED`), which the built-in NSCC computes by itself. |
 | `dctcp` | DCTCP as Linux implements it. Once per window of data, α ← (1−g)·α + g·F, with F the fraction of packets ECN-marked or NACKed. The first mark in a window cuts it to cwnd·(1−α/2); unmarked ACKs add about one packet per RTT; a NACK halves it, at most once per window. α starts at `P_ALPHA_INIT` (1, as in Linux; 0 is faster for short flows, see [pcm-results.md](pcm-results.md)). Counts packets, so spec and native units behave the same. |
 
 Phase 2 added `nscc`, `swift`, `timely`, `dcqcn` and `bbr`; each `.cpp` file
@@ -242,10 +243,11 @@ NACKs count in `dctcp`'s F and towards the end of its window because an early
 version, where they didn't, never ended windows in a 128-to-1 incast (almost
 nothing is ACKed there), and stalled with millions of trims.
 
-**Exact match** (`pcm_exact_match.sh`): `constant` and `dctcp_legacy` give output
-identical to `-sender_cc_algo constant` and `dctcp` on `one.cm`, `incast.cm` and
-`perm_32n_32c_2MB.cm`, ignoring only PCM lines and fields. The DCTCP runs include
-about 2,300 ECN cuts and 600–800 NACKs each.
+**Exact match** (`pcm_exact_match.sh`): `constant`, `dctcp_legacy` and
+`nscc_legacy` give output identical to `-sender_cc_algo constant`, `dctcp` and
+`nscc` on `one.cm`, `incast.cm` and `perm_32n_32c_2MB.cm`, ignoring only PCM
+lines and fields (and the built-in NSCC's statistics, which the PCM run does
+not keep). The DCTCP runs include about 2,300 ECN cuts and 600–800 NACKs each.
 
 **Sanity runs** (`-sender_cc_only`; mean / max flow completion time):
 
