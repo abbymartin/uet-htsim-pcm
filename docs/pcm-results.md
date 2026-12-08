@@ -1,9 +1,10 @@
 # PCM evaluation results
 
 What we found with PCM in htsim: that the implementation behaves correctly
-(§1), and three case studies of what programmable congestion control makes
-possible (§2-§4). [pcm-eval.md](pcm-eval.md) describes the scenarios, metrics
-and tools.
+(§1), three case studies of what programmable congestion control makes
+possible (§2-§4), and what an algorithm loses when it is a PCM handler and
+not built-in code (§5). [pcm-eval.md](pcm-eval.md) describes the scenarios,
+metrics and tools.
 
 - **Made on:** 2026-12-02, with `htsim/sim/datacenter/pcm_case_studies.sh`.
   Results are in `pcm_sweep_out/case_studies/` (not in the repository).
@@ -11,13 +12,14 @@ and tools.
   last (`git log -1 docs/pcm-results.md`).
 - **To update:** rerun `./pcm_case_studies.sh` (about 3 hours), then update
   the numbers here. `./pcm_case_studies.sh plots` redraws `docs/figures/`.
+- **§5** was made on 2026-12-08 with `./pcm_vs_builtin.py` (about 10 minutes).
 
 Comparisons use PCM algorithms only, with the parameters they ship with
 (their defaults), unless a case study tunes them. Defaults: NSCC's are UET's
 NSCC values for this network; DCTCP's are Linux's; DCQCN's are the paper's;
 Swift's and TIMELY's were set once for this network (their papers' delay
 thresholds are above any RTT here). Built-in htsim algorithms appear only in
-§1.
+§1 and §5.
 
 Workloads are measured by job completion time (JCT), except the incasts. In
 an incast every algorithm keeps the receiver's link busy, so JCTs differ by
@@ -26,14 +28,16 @@ switch queue trimmed them. Figures keep incasts and the other workloads apart.
 
 ## 1. Verification
 
-- **Exact ports.** PCM `constant` and `dctcp_legacy` send exactly the same
-  packets as htsim's built-in `constant` and DCTCP (`pcm_exact_match.sh`, part
-  of `ctest`). Running an algorithm through PCM changes nothing by itself.
-- **PCM NSCC** (a close, not exact, port of htsim's NSCC) is within 2.2% of
-  the built-in NSCC's JCT on 8 of the 10 scenarios, and within 5% on all
-  (`allreduce_butterfly` +4.8%, `alltoall_p1` +2.9%), with similar
-  retransmissions. It leaves out NSCC's quick adaptation and time-based
-  adjustments.
+- **Exact ports.** PCM `constant`, `dctcp_legacy` and `nscc_legacy` give
+  exactly the same output as htsim's built-in `constant`, DCTCP and NSCC with
+  their default options (`pcm_exact_match.sh`, part of `ctest`). On the
+  evaluation scenarios, the DCTCP and NSCC ports also send exactly the same
+  packets (§5.1). Running an algorithm through PCM changes nothing by itself.
+- **PCM NSCC** (`nscc.yaml`: a close, not exact, port of htsim's NSCC) is
+  within 1.4% of the built-in NSCC's JCT on 8 of the 10 scenarios. It is
+  slower on `alltoall_p1` (+5.5%) and `allreduce_butterfly` (+4.6%), with more
+  retransmissions, because its largest window is a constant (seeds 1-30,
+  §5.4).
 - **Rate control.** A flow paced by `constant_rate.yaml` at 9.7 to 99.9 Gbit/s
   finishes within 0.5% of size / rate; spec and native units give the same
   run; flows of a group share one rate (`validate_pcm.txt`).
@@ -127,32 +131,331 @@ for some jobs (`-pcm_ccc`), on seeds 4,5,6. JCT change of each job:
   the others run NSCC, but `ai` gains less (-16%) when `bg` also runs BBR.
   Choices made one job at a time have to be checked together.
 
-## 5. Limits
+## 5. PCM against built-in code
+
+What does an algorithm lose when it is a PCM handler and not code in the
+transport? htsim has built-in versions of NSCC and DCTCP. `nscc_legacy` and
+`dctcp_legacy` are PCM ports with the same arithmetic. We compare them with the
+built-in versions, and then add one PCM limit at a time to the NSCC port.
+
+- **Made on:** 2026-12-08, with `htsim/sim/datacenter/pcm_vs_builtin.py`
+  (about 10 minutes on 128 cores). Results are in
+  `pcm_sweep_out/pcm_vs_builtin/report.md` (not in the repository).
+- **Runs:** the 10 scenarios, with seeds 1-30 for NSCC and 1-10 for DCTCP.
+  Two checks follow: packet traces for seed 1 (§5.1), and 100 new seeds
+  (31-130) for the two scenarios with the widest intervals (§5.3).
+- **Each value** is the difference from the built-in algorithm in percent, ±
+  the half-width of its 95% confidence interval. The interval is calculated
+  from the differences between the two runs of each seed. **Bold** means that
+  the interval does not include 0. When there is no real difference, about 1
+  interval in 20 is bold by chance.
+- **The "Built-in" column** is the mean over the seeds and, in parentheses,
+  the standard deviation between seeds.
+- **Metrics:** retransmitted packets for the incasts and JCT for the other
+  scenarios (for `mixed`, the JCT of job `ai`), as in the case studies. A
+  second table gives the other of the two metrics.
+
+The results in short:
+
+1. **The same algorithm gives the same result** as a PCM handler and as
+   built-in code: the same output in all 400 pairs of runs, and the same
+   packets in the 20 pairs for which we compared packet traces (§5.1).
+2. **PCM is less expressive.** An exact NSCC port needs three things that the
+   spec does not give: native units and two signals. Without them, we measure
+   no difference in JCT or in incast retransmissions. For the seven workloads
+   that are not incasts, the intervals exclude a slowdown of more than 1.5%
+   on five and of more than 3.3% on the other two (§5.2).
+3. **The time that a handler call takes has a cost.** It is the only limit in
+   this comparison with a measured cost. With the 1.1 µs of the PCM paper,
+   incasts retransmit 2% to 15% more packets and three other workloads 6% to
+   14% more. JCT does not change: one increase on seeds 1-30 (`alltoall_p1`,
+   +4.0% ± 2.9) does not repeat on 100 new seeds (+1.7% ± 1.9). With 11 µs
+   and 110 µs, JCT becomes longer too (§5.3).
+4. **The PCM NSCC and DCTCP of the evaluation differ from the built-in
+   versions because they are different algorithms.** A PCM port with the same
+   arithmetic as the built-in code does not have these differences (§5.4).
+5. **Not compared:** the limits that NSCC and DCTCP do not reach, such as
+   rate steps and state for each packet (§5.5).
+
+### 5.1 The same algorithm gives the same result
+
+| Built-in algorithm | PCM port | Runs | Identical output | Packet traces compared | Identical traces | Trace records |
+|---|---|--:|--:|--:|--:|--:|
+| NSCC | `nscc_legacy`, native units | 300 | 300 | 10 | 10 | 70795217 |
+| DCTCP | `dctcp_legacy`, native units | 100 | 100 | 10 | 10 | 70650845 |
+
+"Identical output" means that the two runs print the same text: each flow
+finishes at the same time (htsim prints 6 digits) with the same number of
+packets, and the run has the same totals of new packets, retransmitted
+packets, ACKs and NACKs. (The comparison ignores the lines and fields that
+only one of the two prints.)
+
+A packet trace (`-log traffic`) has a record for each event of each packet at
+each queue and link, with its time. For seed 1 of each scenario, we ran the
+built-in algorithm and its port again with this trace. All 20 pairs of traces
+are identical: about 71 million records for each algorithm.
+
+PCM does not change what the sender does. In these runs a handler call takes
+no time; §5.3 adds that time. `nscc_legacy` is the built-in NSCC with its
+default options only: it does not follow, for example, `-target_q_delay` and
+`-disable_base_rtt_update_on_nack`.
+
+### 5.2 What the spec does not give
+
+The exact NSCC port needs these things:
+
+| The built-in NSCC uses | The spec gives | The exact port uses |
+|---|---|---|
+| time in picoseconds and sizes in bytes | time in 128 ns and ACK bytes in 256 B, truncated | `-pcm_units native` ([pcm-plan.md](pcm-plan.md) §7 item 13) |
+| the size of each NACKed packet | no signal | our signal `uet_rx_nack_vend_htsim_bytes` (§7 item 12) |
+| a flag that an ACK is for an RTS (request to send) packet; NSCC does not use the RTT of such an ACK for its base RTT | no signal | our signal `uet_rx_ack_vend_htsim_rts` (§7 item 12) |
+| constants that it calculates from the link speed and the RTT of the network, and a starting window from the same values | parameters with fixed values in the YAML file | values for the evaluation network (`-pcm_param` for a different network), and the simulator's starting window (§7 item 19) |
+
+The "spec units and signals" column of the tables in §5.3 is the port without
+the first three: times in 128 ns and ACK bytes in 256 B, one full packet
+(4150 B) for each NACK, and no special treatment of RTS packets. The three
+changes are made together.
+
+- **No difference in the main metric:** all 10 intervals include 0.
+- For the incasts, the half-widths are below 1%. For JCT, the top of the
+  interval is +1.5% or less on five workloads. `alltoall_p1` and `mixed`
+  change more between seeds: their intervals go up to +6.0% and +5.2%.
+- **On 100 new seeds** these two workloads give +1.1% ± 2.2 and -2.2% ± 2.2
+  (last tables of §5.3): no slowdown, and the intervals go up to +3.3% and
+  +0.0%.
+- **Retransmissions on the other workloads:** `allreduce_ring_c4` retransmits
+  3.5% ± 1.3 fewer packets (JCT: -0.5% ± 1.8), and `mixed` retransmits
+  1.3% ± 0.6 fewer on the new seeds. No workload retransmits more.
+- **What these runs test.** Each ACK uses the units. The two signals are
+  used rarely: data packets are full packets except the last one of a
+  message, and the built-in NSCC sends RTS packets in 26 of the 300 runs only
+  (48 packets, 47 of them in `allreduce_ring_c4`).
+- **What the simulator still gives.** The handler reads the current time at
+  each call, and the window and the bytes in flight after each ACK. The spec
+  updates the time on timer events only, and these two values when a packet
+  is sent only ([pcm-plan.md](pcm-plan.md) §7 items 10 and 11). This is not
+  measured.
+
+### 5.3 The time that a handler call takes
+
+Built-in code changes the window as soon as an ACK or a NACK arrives. A PCM
+handler runs on a processor of the NIC and takes some time. With
+`-pcm_handler_time_ns T`, each call reads the signals at its start, and its
+window takes effect T later. One later call serves all ACKs and NACKs that
+arrive during a call. T = 1.1 µs is the handler time of the PCM paper (§7.3);
+11 µs and 110 µs are 10 and 100 times that. For comparison, the base RTT is
+14 µs, and a 100 Gbit/s link sends one packet in 0.33 µs.
+
+| Scenario | Metric | Built-in | spec units and signals | delay 1.1 µs | delay 11 µs | delay 110 µs | spec units and signals + 1.1 µs |
+|---|---|--:|--:|--:|--:|--:|--:|
+| `incast_8` | retransmitted packets | 422 (±0.6%) | +0.1% ± 0.1 | **+8.3% ± 0.3** | **+92.0% ± 3.7** | **+1412.9% ± 25.5** | **+8.2% ± 0.3** |
+| `incast_32` | retransmitted packets | 2062 (±1.6%) | -0.3% ± 0.9 | **+15.3% ± 1.2** | **+92.5% ± 1.6** | **+3101.6% ± 84.9** | **+17.5% ± 1.8** |
+| `incast_127` | retransmitted packets | 41392 (±0.3%) | +0.0% ± 0.1 | **+2.2% ± 0.2** | **+11.6% ± 0.2** | **+151.4% ± 0.5** | **+2.1% ± 0.2** |
+| `permutation` | JCT (µs) | 212 (±1.3%) | +0.0% ± 0.4 | +0.1% ± 0.3 | -0.1% ± 0.4 | -0.3% ± 0.5 | -0.3% ± 0.4 |
+| `alltoall_p1` | JCT (µs) | 1226 (±6.8%) | +1.8% ± 4.2 | **+4.0% ± 2.9** | **+19.0% ± 5.8** | **+46.7% ± 8.9** | **+4.1% ± 3.6** |
+| `alltoall_p2` | JCT (µs) | 1007 (±6.2%) | -1.0% ± 2.3 | -1.8% ± 3.1 | **+8.9% ± 2.0** | **+17.7% ± 3.4** | -1.2% ± 2.4 |
+| `allreduce_ring` | JCT (µs) | 3285 (±0.7%) | -0.1% ± 0.2 | -0.2% ± 0.3 | -0.2% ± 0.2 | -0.1% ± 0.4 | -0.2% ± 0.3 |
+| `allreduce_ring_c4` | JCT (µs) | 3937 (±3.2%) | -0.5% ± 1.8 | +0.9% ± 1.8 | -0.1% ± 1.6 | **+3.4% ± 1.5** | +1.4% ± 2.1 |
+| `allreduce_butterfly` | JCT (µs) | 4204 (±3.7%) | +0.1% ± 1.4 | +0.4% ± 1.6 | **-5.3% ± 2.0** | **+21.4% ± 2.4** | +0.1% ± 1.4 |
+| `mixed` | JCT (µs) | 1882 (±8.8%) | +1.3% ± 3.9 | -0.3% ± 3.8 | **+11.9% ± 4.1** | **+25.8% ± 4.3** | +2.0% ± 5.0 |
+
+The other metric:
+
+| Scenario | Metric | Built-in | spec units and signals | delay 1.1 µs | delay 11 µs | delay 110 µs | spec units and signals + 1.1 µs |
+|---|---|--:|--:|--:|--:|--:|--:|
+| `incast_8` | JCT (µs) | 710 (±1.1%) | +0.4% ± 0.6 | +0.2% ± 0.6 | **+5.3% ± 0.9** | **+92.8% ± 4.1** | +0.0% ± 0.6 |
+| `incast_32` | JCT (µs) | 2768 (±0.4%) | +0.1% ± 0.2 | +0.0% ± 0.2 | **+0.6% ± 0.2** | **+29.5% ± 0.8** | +0.1% ± 0.2 |
+| `incast_127` | JCT (µs) | 11059 (±0.1%) | +0.0% ± 0.1 | +0.0% ± 0.0 | **+0.3% ± 0.0** | **+4.3% ± 0.3** | +0.0% ± 0.0 |
+| `permutation` | retransmitted packets, mean | 0.5 | 0.5 | 0.4 | 0.5 | 0.2 | 0.2 |
+| `alltoall_p1` | retransmitted packets | 1630 (±29.0%) | -3.5% ± 16.4 | **+13.7% ± 9.7** | **+88.3% ± 19.7** | **+673.8% ± 101.9** | **+18.8% ± 13.1** |
+| `alltoall_p2` | retransmitted packets | 5934 (±11.9%) | -1.3% ± 3.3 | +1.7% ± 3.1 | **+27.9% ± 4.1** | **+171.2% ± 16.9** | +3.1% ± 3.3 |
+| `allreduce_ring` | retransmitted packets, mean | 7.9 | 7.2 | 8.8 | 7.2 | 9.8 | 8.3 |
+| `allreduce_ring_c4` | retransmitted packets | 64865 (±2.4%) | **-3.5% ± 1.3** | +1.1% ± 1.4 | **+15.9% ± 1.7** | **+35.5% ± 1.9** | **-1.8% ± 1.4** |
+| `allreduce_butterfly` | retransmitted packets | 5487 (±8.5%) | -1.0% ± 3.0 | **+6.1% ± 3.3** | **+58.4% ± 5.4** | **+386.0% ± 15.7** | **+7.9% ± 3.0** |
+| `mixed` | retransmitted packets | 26184 (±3.0%) | -1.0% ± 1.5 | **+6.5% ± 1.8** | **+34.7% ± 1.2** | **+248.1% ± 8.4** | **+5.4% ± 1.8** |
+
+In rows marked "mean", the built-in runs retransmit a mean of fewer than 100
+packets. A percentage means little there, so these rows give the mean number
+of packets, not a difference.
+
+The check on 100 new seeds (31-130), for the two scenarios with the widest
+intervals:
+
+| Scenario | Metric | Built-in | spec units and signals | delay 1.1 µs |
+|---|---|--:|--:|--:|
+| `alltoall_p1` | JCT (µs) | 1246 (±8.2%) | +1.1% ± 2.2 | +1.7% ± 1.9 |
+| `mixed` | JCT (µs) | 1923 (±8.0%) | -2.2% ± 2.2 | -0.8% ± 2.1 |
+
+| Scenario | Metric | Built-in | spec units and signals | delay 1.1 µs |
+|---|---|--:|--:|--:|
+| `alltoall_p1` | retransmitted packets | 1617 (±33.0%) | +2.9% ± 7.7 | **+13.1% ± 6.1** |
+| `mixed` | retransmitted packets | 26054 (±2.7%) | **-1.3% ± 0.6** | **+6.9% ± 0.8** |
+
+- **T = 1.1 µs, retransmissions:** the incasts retransmit 2.2% to 15.3% more
+  packets. Three other workloads retransmit 6% to 14% more (`alltoall_p1`,
+  `allreduce_butterfly`, `mixed`). The new seeds give the same result:
+  +13.1% ± 6.1 for `alltoall_p1` and +6.9% ± 0.8 for `mixed`.
+- **T = 1.1 µs, JCT: no change.** The JCT of the incasts does not change
+  (half-widths below 0.7%). `alltoall_p1` is 4.0% slower on seeds 1-30
+  (interval: +1.1% to +6.9%), but not on the 100 new seeds: +1.7% ± 1.9
+  (interval: -0.2% to +3.6%). The intervals of the other six workloads
+  include 0, with half-widths of 0.3% to 3.8% (`mixed` on the new seeds:
+  -0.8% ± 2.1).
+- **T = 11 µs:** `alltoall_p1`, `alltoall_p2` and `mixed` are 9% to 19% slower.
+  `allreduce_butterfly` is 5.3% faster, but it retransmits 58% more packets.
+  The incasts retransmit 12% to 92% more.
+- **T = 110 µs:** four workloads are 18% to 47% slower, `allreduce_ring_c4` is
+  3.4% slower, and `incast_8` takes nearly twice as long. On the incasts,
+  retransmissions are 2.5 to 32 times those of the built-in NSCC.
+- **Retransmissions increase with T** on each workload that has congestion.
+  JCT does not always follow: for `allreduce_butterfly` it is +0.4%, -5.3%
+  and +21.4% at the three values of T.
+- **`permutation` and `allreduce_ring` do not change at any T.** They have
+  a mean of fewer than 10 retransmitted packets in a run.
+- **Spec units and signals together with 1.1 µs** are close to 1.1 µs alone.
+  The two columns differ by 2.4 percentage points at most in the main metric
+  (`mixed`) and by 5.2 points at most in the other metric (retransmissions of
+  `alltoall_p1`). Compared directly, paired by seed, three differences have
+  intervals that do not include 0: +1.9% retransmissions on `incast_32`,
+  -0.4% JCT on `permutation` and -2.8% retransmissions on
+  `allreduce_ring_c4`.
+- **What the cost includes.** A handler time changes two things together.
+  The window takes effect T later. And one call serves several ACKs and
+  NACKs: at T = 1.1 µs, the handler runs 69% to 96% as many times as with
+  T = 0 (`pcm_calls` in `summary.csv`). In such a call the port handles the
+  ACKs as one ACK and the NACKs as one NACK: it adds their bytes, one ECN
+  mark counts for all of them, and it uses the last RTT. These runs do not
+  separate the two effects.
+- **What the model does not include.** Each flow has its own handler, so
+  the calls of different flows do not wait for each other. The built-in code
+  takes no time.
+
+### 5.4 The PCM NSCC and DCTCP of the evaluation
+
+The evaluation uses `nscc.yaml` and `dctcp.yaml`, which are not exact ports.
+Against the built-in algorithms:
+
+| Scenario | Metric | Built-in | evaluation's PCM NSCC | exact port, fixed max. window |
+|---|---|--:|--:|--:|
+| `incast_8` | retransmitted packets | 422 (±0.6%) | **-0.3% ± 0.2** | +0.0% ± 0.0 |
+| `incast_32` | retransmitted packets | 2062 (±1.6%) | **+3.7% ± 0.7** | **+4.5% ± 0.7** |
+| `incast_127` | retransmitted packets | 41392 (±0.3%) | **+0.8% ± 0.1** | **+1.0% ± 0.2** |
+| `permutation` | JCT (µs) | 212 (±1.3%) | -0.4% ± 0.5 | -0.4% ± 0.5 |
+| `alltoall_p1` | JCT (µs) | 1226 (±6.8%) | **+5.5% ± 3.7** | **+5.8% ± 3.1** |
+| `alltoall_p2` | JCT (µs) | 1007 (±6.2%) | -1.3% ± 2.4 | -0.9% ± 2.4 |
+| `allreduce_ring` | JCT (µs) | 3285 (±0.7%) | -0.2% ± 0.3 | -0.2% ± 0.3 |
+| `allreduce_ring_c4` | JCT (µs) | 3937 (±3.2%) | +0.9% ± 1.6 | +0.6% ± 1.7 |
+| `allreduce_butterfly` | JCT (µs) | 4204 (±3.7%) | **+4.6% ± 1.9** | **+3.3% ± 2.0** |
+| `mixed` | JCT (µs) | 1882 (±8.8%) | +0.7% ± 4.6 | +3.4% ± 5.4 |
+
+The other metric:
+
+| Scenario | Metric | Built-in | evaluation's PCM NSCC | exact port, fixed max. window |
+|---|---|--:|--:|--:|
+| `incast_8` | JCT (µs) | 710 (±1.1%) | +0.0% ± 0.6 | +0.0% ± 0.0 |
+| `incast_32` | JCT (µs) | 2768 (±0.4%) | -0.0% ± 0.2 | -0.0% ± 0.2 |
+| `incast_127` | JCT (µs) | 11059 (±0.1%) | +0.0% ± 0.0 | +0.1% ± 0.1 |
+| `permutation` | retransmitted packets, mean | 0.5 | 0.1 | 0.1 |
+| `alltoall_p1` | retransmitted packets | 1630 (±29.0%) | **+42.5% ± 13.1** | **+41.1% ± 13.5** |
+| `alltoall_p2` | retransmitted packets | 5934 (±11.9%) | **+9.2% ± 4.1** | **+9.1% ± 3.0** |
+| `allreduce_ring` | retransmitted packets, mean | 7.9 | 8.2 | 8.5 |
+| `allreduce_ring_c4` | retransmitted packets | 64865 (±2.4%) | +0.4% ± 1.2 | +0.9% ± 1.0 |
+| `allreduce_butterfly` | retransmitted packets | 5487 (±8.5%) | **+31.6% ± 3.6** | **+30.3% ± 3.5** |
+| `mixed` | retransmitted packets | 26184 (±3.0%) | **+8.4% ± 1.5** | **+7.4% ± 1.2** |
+
+- **PCM NSCC** is 5.5% slower on `alltoall_p1` and 4.6% slower on
+  `allreduce_butterfly`, and retransmits 8% to 43% more packets on four
+  workloads. On the incasts, the differences are below 4%. The cause is one
+  decision of that port: its largest window is a constant. The built-in NSCC
+  makes its largest window smaller when it measures a base RTT below the RTT
+  of the network. The exact port with only this change (last column)
+  reproduces them: compared directly, paired by seed, the two columns show
+  no JCT difference on any scenario (all 10 intervals include 0; the widest
+  is ±5.0%), and on the incasts PCM NSCC retransmits 0.2% to 0.8% fewer
+  packets than that port. The opposite change (`nscc.yaml` with a
+  largest window that follows the base RTT) is not tested. This is not a PCM
+  limit: the exact port changes its largest window in the same way as the
+  built-in NSCC.
+
+| Scenario | Metric | Built-in | evaluation's PCM DCTCP |
+|---|---|--:|--:|
+| `incast_8` | retransmitted packets | 399 (±0.4%) | **+45.1% ± 0.7** |
+| `incast_32` | retransmitted packets | 1906 (±0.1%) | **+76.1% ± 0.2** |
+| `incast_127` | retransmitted packets | 41658 (±0.4%) | **+16.0% ± 0.5** |
+| `permutation` | JCT (µs) | 237 (±2.9%) | **+84.7% ± 7.2** |
+| `alltoall_p1` | JCT (µs) | 1205 (±10.0%) | **+95.1% ± 16.8** |
+| `alltoall_p2` | JCT (µs) | 982 (±4.8%) | **+46.6% ± 6.4** |
+| `allreduce_ring` | JCT (µs) | 3354 (±0.8%) | **+62.4% ± 6.7** |
+| `allreduce_ring_c4` | JCT (µs) | 4076 (±4.2%) | **-6.0% ± 3.3** |
+| `allreduce_butterfly` | JCT (µs) | 4559 (±2.7%) | **+12.7% ± 3.8** |
+| `mixed` | JCT (µs) | 1825 (±6.1%) | **+8.6% ± 5.3** |
+
+- **PCM DCTCP** is 9% to 95% slower on six workloads and 6% faster on one,
+  and retransmits 16% to 76% more packets on the incasts. (On the other
+  workloads with 100 or more retransmitted packets, its retransmissions go
+  both ways, from 69% fewer to 11 times as many: see `report.md`.) It is a
+  different algorithm: Linux's DCTCP. It keeps an estimate of the fraction of
+  marked packets (alpha, which starts at 1). In each window of data it
+  decreases the window one time at most: to 1 - alpha/2 of its value at the
+  first ECN mark, or to half at a NACK. htsim's built-in DCTCP has no alpha:
+  it decreases the window by a third of the ACKed bytes for each marked ACK.
+  `dctcp_legacy` is the built-in algorithm as a PCM handler, and its output
+  is identical (§5.1).
+
+### 5.5 What this does not measure
+
+- **Rate steps of 128 MiB/s** (§6): the built-in algorithms of this transport
+  (NSCC, DCTCP and a constant window) all set a window, so there is no
+  built-in rate-based algorithm to compare with. §6 gives the effect that the
+  case studies show for TIMELY and DCQCN.
+- **State for each packet**, which BBR needs (§6): htsim has no built-in BBR.
+- **The spec's signal timing** (§5.2): the simulator gives a handler the
+  current time, the window and the bytes in flight at each call.
+- **The two parts of the handler-time cost** (§5.3): the later window and the
+  merged ACKs and NACKs.
+- **Handler calls of different flows that wait for the same processor**
+  (§5.3).
+- Other networks, algorithms other than NSCC and DCTCP, and NSCC options
+  other than the defaults.
+- A handler time that changes from call to call: T is the same for each call.
+
+## 6. Limits
 
 Of the PCM specification:
 - **Coarse units:** time in 128 ns, bytes in 256 B, rates in steps of 128 MiB/s
   (about 1.07 Gbit/s). With many senders the fair rate can be below one step:
   TIMELY and DCQCN cannot rate-limit 127 senders below the receiver's link.
+  For NSCC, which sets a window, the units of time and bytes and the two
+  missing signals below together make no difference (§5.2).
 - **State is per CCC (a flow or a flow group), not per packet:** BBR cannot
   measure its own delivery rate for each packet, so its pacing did not work;
   BBR here sets only a window. (The spec's per-packet cookie is for
   load-balancing algorithms only.)
 - **No flag for a fresh RTT sample:** handlers detect new samples with a sum
   accumulator (AGENTS.md).
+- **No signal for the size of a NACKed packet, or for the ACK of an RTS
+  (request to send) packet:** the exact ports use our vendor signals. For
+  NSCC, a handler without them and with spec units shows no difference on
+  these workloads, where RTS packets are rare (§5.2).
+- **Parameters are constants:** built-in code can calculate its constants
+  from the network; a PCM file needs new parameter values for each network.
 
 Of our implementation:
 - **Sender-side PCM only:** no receiver-based (credit) algorithms, and UET's
   receiver credits (RCCC) are off in all runs. Receiver-driven algorithms
   would probably do best on incasts.
 - **Handlers take no time:** a NIC would add delay to each call
-  (`-pcm_handler_time_ns` models it); these results do not include it.
+  (`-pcm_handler_time_ns` models it). The case studies do not include it;
+  §5.3 measures it for NSCC.
 - Triggers cannot be changed at run time, and only one ACK-generation control
   (ACK every packet) is supported.
 
-Of the evaluation: one network (128 hosts, 100 Gbit/s); few seeds, so gains
-below about 5% are uncertain; all jobs start at time 0.
+Of the evaluation: one network (128 hosts, 100 Gbit/s); few seeds in the
+case studies, so gains below about 5% are uncertain (§5 uses 30 seeds for
+NSCC and 10 for DCTCP, and gives confidence intervals); all jobs start at
+time 0.
 
-## 6. How to read the tables
+## 7. How to read the tables
 
 Each value is the mean over the seeds. The table for a scenario is for all of
 its flows. `mixed` also has a table for each job (`ai`, `storage`, `bg`). In
@@ -198,7 +501,7 @@ slower than the best.
 The collectives also wait about one RTT (14 µs) between dependent steps, which
 these times leave out.
 
-## 7. Tables (case study A)
+## 8. Tables (case study A)
 
 Mean over seeds 1,2,3. KB = 1024 bytes. Bold: the best value. (+N%): the difference from the best value. '-': no value for at least one seed.
 

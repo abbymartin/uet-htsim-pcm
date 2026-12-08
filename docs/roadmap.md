@@ -22,7 +22,7 @@ packet; NSCC and BBR use only a window.
 
 | Algorithm | Main signals | Output | Check against | State | Still to do |
 |---|---|---|---|---|---|
-| NSCC (UET's default) | ECN, RTT, trims | window | built-in `-sender_cc_algo nscc` | within about 2% of built-in NSCC | quick adaptation and time-triggered adjustments (see `nscc.cpp`) |
+| NSCC (UET's default) | ECN, RTT, trims | window | built-in `-sender_cc_algo nscc` | within 1.4% of built-in NSCC's JCT on 8 of 10 scenarios, about 5% slower on two ([pcm-results.md](pcm-results.md) §5.4); `nscc_legacy` is an exact port | a largest window that follows the base RTT, as in the built-in NSCC and `nscc_legacy` |
 | Swift | RTT | window; pacing below one packet | built-in Swift (`htsim_swift`); paper Fig. 6 | paced below one packet; ACK per packet; tuned for the evaluation network; unfair in large incasts | fairness in large incasts |
 | DCQCN | ECN | rate | published DCQCN behaviour | send rate; the paper's parameters | slow on the permutation |
 | TIMELY | RTT and its gradient | rate | published TIMELY behaviour | send rate; tuned for the evaluation network; unfair in large incasts | fairness in large incasts |
