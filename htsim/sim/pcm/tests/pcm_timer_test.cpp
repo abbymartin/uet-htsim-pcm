@@ -16,6 +16,7 @@ PCM_SIGNAL(T_TIME);
 PCM_SIGNAL(S_LAST_UPDATE);
 PCM_SIGNAL(T_ACK);
 PCM_SIGNAL(T_NACK);
+PCM_SIGNAL(S_CWND);
 
 std::function<void()> body;
 
@@ -32,7 +33,8 @@ namespace {
 constexpr PcmTime kUnit = kPcmTimeUnitPs;  // 128 ns
 
 // Entries: T_TIME (0) fires every 10 units; S_LAST_UPDATE (1); T_ACK (2) calls
-// the handler on every ACK; T_NACK (3) on every NACK, deferred up to 4 units.
+// the handler on every ACK; T_NACK (3) on every NACK, deferred up to 4 units;
+// S_CWND (4).
 std::string yaml(const std::string& time_arm_mode = "continuous") {
     return R"(
 cc_algorithm:
@@ -56,6 +58,9 @@ signal:
     accumulator: uet_op_sum
     trigger: {op: wc, mode_refval: 1 0, arm_mode: continuous, action: invoke,
               invoke_deadline: 4}
+  - name: uet_tx_cwnd
+    macro: S_CWND
+    accumulator: uet_op_last
 control:
   - {name: uet_tx_cwnd, initial_value: 1000}
 )";
@@ -337,6 +342,30 @@ TEST_F(PcmTimerTest, AsyncCombinesRequestsWhileBusy) {
     EXPECT_EQ(acks_seen, (std::vector<int64_t>{1, 3}));
     EXPECT_EQ(time_seen, (std::vector<int64_t>{1, 3}));
     EXPECT_FALSE(ccc.busy());
+}
+
+// A call that starts when the busy call finishes reads the window that call
+// set: no event from the sender comes between them to report it.
+TEST_F(PcmTimerTest, AsyncWaitingCallReadsTheWindowJustSet) {
+    PcmCcc ccc(algo(), 0);
+    FakeClock clock;
+    ccc.setHandlerTime(2 * kUnit);
+    ccc.setScheduler(clock.scheduler(), 0);
+    std::vector<int64_t> cwnd_seen;
+    timed::body = [&] {
+        cwnd_seen.push_back(uet_signal_get(S_CWND));
+        uet_set_cwnd(unsigned(uet_signal_get(S_CWND)) / 2);
+    };
+    // The sender reports its window with every event (docs/pcm-plan.md §7).
+    auto ackWithCwnd = [](int64_t cwnd) {
+        return std::vector<PcmSignalUpdate>{{sig("uet_rx_ack"), 1}, {sig("uet_tx_cwnd"), cwnd}};
+    };
+
+    ccc.onEvent(ackWithCwnd(1000), 1 * kUnit);  // call 1 sets 500; busy until 3
+    ccc.onEvent(ackWithCwnd(1000), 2 * kUnit);  // the sender's window is still 1000
+    clock.runUntil(ccc, 6 * kUnit);             // call 1 ends at 3, call 2 runs 3..5
+    EXPECT_EQ(cwnd_seen, (std::vector<int64_t>{1000, 500}));
+    EXPECT_EQ(ccc.cwnd().value(), 250u);
 }
 
 // A deadline reached while busy is served by the call after.

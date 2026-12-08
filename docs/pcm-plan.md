@@ -157,10 +157,15 @@ job.
 - **Asynchronous mode** (`-pcm_handler_time_ns T`, default 0 = synchronous). A
   call runs the handler on the values at its start; its changes take effect T
   later. Meanwhile events still update signals, and the calls they ask for are
-  combined into one that starts when the busy call finishes. A first sweep with
-  PCM `dctcp` on the 16-to-1 incast, T from 0 to 145.5 µs: retransmissions grow
-  from 1,283 to 56,115, the slowest flow from 2480 to 2733 µs, and handler calls
-  drop from 6,677 to 271.
+  combined into one that starts when the busy call finishes. That call reads
+  the window and send rate that the busy call set: the runtime gives
+  `uet_tx_cwnd` and `uet_tx_send_rate` those values first, because no event
+  from the sender comes between the two calls to report them. (Before this was
+  added, the second call read the old window, and its change replaced the
+  first call's change.) A first sweep with PCM `dctcp` on the 16-to-1 incast,
+  T from 0 to 145.5 µs: retransmissions grow from 1,283 to 35,184, the slowest
+  flow from 2480 to 2626 µs, and handler calls drop from 6,677 to 262.
+  [pcm-results.md](pcm-results.md) §5.3 measures the effect of T on NSCC.
 - **Units** (`-pcm_units spec|native`). Spec units (the default) truncate values
   to 128 ns and 256 B; native units pass picoseconds and bytes, for exact ports.
 - **No skipped events**, which the spec allows. All events pass through one
