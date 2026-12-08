@@ -80,6 +80,7 @@ struct PcmSenderSignals {
     const PcmSignalInfo* rx_ack_ecn = pcmFindSignal("uet_rx_ack_ecn");
     const PcmSignalInfo* rx_ack_rtt = pcmFindSignal("uet_rx_ack_rtt");
     const PcmSignalInfo* rx_ack_probe = pcmFindSignal("uet_rx_ack_probe");
+    const PcmSignalInfo* rx_ack_rts = pcmFindSignal("uet_rx_ack_vend_htsim_rts");
     const PcmSignalInfo* rx_nack = pcmFindSignal("uet_rx_nack");
     const PcmSignalInfo* rx_nack_ecn = pcmFindSignal("uet_rx_nack_ecn");
     const PcmSignalInfo* rx_nack_rtt = pcmFindSignal("uet_rx_nack_rtt");
@@ -1428,6 +1429,9 @@ void UecSrc::processAck(const UecAckPacket& pkt) {
                       int64_t(pcm_unacked_before - (_tx_bitmap.size() + _rtx_queue.size()))),
             pcmUpdate(s.rx_ack_ecn, pkt.ecn_echo() ? 1 : 0),
             pcmUpdate(s.rx_ack_probe, pkt.is_probe_ack() ? 1 : 0),
+            // Our vendor signal (docs/pcm-plan.md §7 item 12): the built-in
+            // NSCC handles the ACK of an RTS packet differently.
+            pcmUpdate(s.rx_ack_rts, pkt.is_rts() ? 1 : 0),
         };
         // An RTT sample only when the send record was valid (raw_rtt was set).
         if (raw_rtt > 0)

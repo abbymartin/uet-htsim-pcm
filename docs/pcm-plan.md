@@ -65,6 +65,7 @@ defaults (1024-host fat tree, 100 Gbit/s, 4150 B packets).
 | `uet_rx_ack`, `_ack_bytes`, `_ack_ecn`, `_ack_probe` | `processAck` | `_ack_bytes` = newly acknowledged bytes |
 | `uet_rx_ack_count` | `processAck` | packets newly acknowledged (cumulative + SACK) |
 | `uet_rx_ack_rtt` | `processAck` | only when the packet's send record is valid |
+| `uet_rx_ack_vend_htsim_rts` | `processAck` | our vendor signal (§7 item 12): 1 if the ACK is for an RTS (request to send) packet |
 | `uet_rx_nack`, `_nack_ecn`, `_nack_rtt`, `_nack_last_hop_trim` | `processNack` | |
 | `uet_rx_nack_trim` | `processNack` | always 1: the sink only sends NACKs for trimmed packets |
 | `uet_rx_nack_vend_htsim_bytes` | `processNack` | our vendor signal (§7 item 12) |
@@ -324,8 +325,12 @@ file with no `invoke` trigger gets a warning.
 11. **The window, bytes in flight and backlog come with every event**, not only
     with sent packets as for other `uet_tx_*` signals, so a handler called for an
     ACK sees them after the ACK.
-12. **Added: `uet_rx_nack_vend_htsim_bytes`**, the bytes in a NACKed packet, which
-    the spec lacks and `dctcp_legacy` needs. Named by the spec's vendor rule
+12. **Added: two vendor signals**, which the spec lacks and the exact ports
+    need. `uet_rx_nack_vend_htsim_bytes` is the bytes in a NACKed packet
+    (`dctcp_legacy`, `nscc_legacy`). `uet_rx_ack_vend_htsim_rts` is 1 when an
+    ACK is for an RTS (request to send) packet, which a sender can send after
+    a retransmit timeout: htsim's NSCC does not use the RTT of such an ACK for
+    its base RTT (`nscc_legacy`). Named by the spec's vendor rule
     (§3.6.18.4.6).
 13. **Added: native units** (`-pcm_units native`), for exact ports. Spec units are
     the default; values are truncated to whole units (a 4150 B ACK is 16 × 256 B),
