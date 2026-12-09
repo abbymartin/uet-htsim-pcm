@@ -53,7 +53,7 @@ failed run, and then exits with 1.
 
 KB = 1024 bytes and MB = 1024 KB. Times are in µs.
 
-For each row of the results tables, [pcm-results.md](pcm-results.md) §2
+For each row of the results tables, [pcm-results.md](pcm-results.md) §7
 tells if larger or smaller is better, and which values to expect.
 
 Each run has a row with job `all`. When the matrix puts flows in PCM flow groups
@@ -170,6 +170,17 @@ their figures into `docs/figures/` (`--slides` for slide versions). Drawing
 needs matplotlib, e.g. in a virtual environment at the repository root:
 `python3 -m venv .venv && .venv/bin/pip install matplotlib`.
 `./pcm_case_studies.sh plots` redraws the figures from saved results.
+
+`pcm_vs_builtin.py` compares PCM with htsim's built-in congestion control
+([pcm-results.md](pcm-results.md) §5): exact PCM ports of the built-in NSCC and
+DCTCP, then the NSCC port with one PCM limit at a time (spec units, handler
+time), and the evaluation's PCM NSCC and DCTCP. It uses 30 seeds for NSCC and
+10 for DCTCP. Then it makes two checks: it compares the packet traces of the
+exact ports and the built-in code for seed 1, and it runs the two scenarios
+with the widest intervals on 100 new seeds. It takes about 10 minutes on 128
+cores and writes `report.md` and the `pcm_eval.py` outputs (about 7 GB) to
+`pcm_sweep_out/pcm_vs_builtin/`. `--analyze-only` makes the tables again from
+saved runs.
 
 ## 6. Tests
 

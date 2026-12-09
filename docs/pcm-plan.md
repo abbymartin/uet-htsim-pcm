@@ -65,6 +65,7 @@ defaults (1024-host fat tree, 100 Gbit/s, 4150 B packets).
 | `uet_rx_ack`, `_ack_bytes`, `_ack_ecn`, `_ack_probe` | `processAck` | `_ack_bytes` = newly acknowledged bytes |
 | `uet_rx_ack_count` | `processAck` | packets newly acknowledged (cumulative + SACK) |
 | `uet_rx_ack_rtt` | `processAck` | only when the packet's send record is valid |
+| `uet_rx_ack_vend_htsim_rts` | `processAck` | our vendor signal (§7 item 12): 1 if the ACK is for an RTS (request to send) packet |
 | `uet_rx_nack`, `_nack_ecn`, `_nack_rtt`, `_nack_last_hop_trim` | `processNack` | |
 | `uet_rx_nack_trim` | `processNack` | always 1: the sink only sends NACKs for trimmed packets |
 | `uet_rx_nack_vend_htsim_bytes` | `processNack` | our vendor signal (§7 item 12) |
@@ -156,10 +157,15 @@ job.
 - **Asynchronous mode** (`-pcm_handler_time_ns T`, default 0 = synchronous). A
   call runs the handler on the values at its start; its changes take effect T
   later. Meanwhile events still update signals, and the calls they ask for are
-  combined into one that starts when the busy call finishes. A first sweep with
-  PCM `dctcp` on the 16-to-1 incast, T from 0 to 145.5 µs: retransmissions grow
-  from 1,283 to 56,115, the slowest flow from 2480 to 2733 µs, and handler calls
-  drop from 6,677 to 271.
+  combined into one that starts when the busy call finishes. That call reads
+  the window and send rate that the busy call set: the runtime gives
+  `uet_tx_cwnd` and `uet_tx_send_rate` those values first, because no event
+  from the sender comes between the two calls to report them. (Before this was
+  added, the second call read the old window, and its change replaced the
+  first call's change.) A first sweep with PCM `dctcp` on the 16-to-1 incast,
+  T from 0 to 145.5 µs: retransmissions grow from 1,283 to 35,184, the slowest
+  flow from 2480 to 2626 µs, and handler calls drop from 6,677 to 262.
+  [pcm-results.md](pcm-results.md) §5.3 measures the effect of T on NSCC.
 - **Units** (`-pcm_units spec|native`). Spec units (the default) truncate values
   to 128 ns and 256 B; native units pass picoseconds and bytes, for exact ports.
 - **No skipped events**, which the spec allows. All events pass through one
@@ -226,6 +232,7 @@ a `UecPcmGroup` in `uec.cpp`:
 |---|---|
 | `constant` | A fixed window, like `-sender_cc_algo constant`. The smallest example. |
 | `dctcp_legacy` | A line-for-line port of htsim's built-in DCTCP (no α; cuts a third of the ACKed bytes per marked ACK). Native units. |
+| `nscc_legacy` | A line-for-line port of htsim's built-in NSCC, to compare PCM with built-in code ([pcm-results.md](pcm-results.md) §5). Native units; with `-pcm_units spec -pcm_param P_SPEC_ONLY=1` it uses only the spec's units and signals. Its parameters are for the evaluation network; another network needs `-pcm_param P_NETWORK_RTT` (and `P_LINKSPEED`), which the built-in NSCC computes by itself. |
 | `dctcp` | DCTCP as Linux implements it. Once per window of data, α ← (1−g)·α + g·F, with F the fraction of packets ECN-marked or NACKed. The first mark in a window cuts it to cwnd·(1−α/2); unmarked ACKs add about one packet per RTT; a NACK halves it, at most once per window. α starts at `P_ALPHA_INIT` (1, as in Linux; 0 is faster for short flows, see [pcm-results.md](pcm-results.md)). Counts packets, so spec and native units behave the same. |
 
 Phase 2 added `nscc`, `swift`, `timely`, `dcqcn` and `bbr`; each `.cpp` file
@@ -236,10 +243,11 @@ NACKs count in `dctcp`'s F and towards the end of its window because an early
 version, where they didn't, never ended windows in a 128-to-1 incast (almost
 nothing is ACKed there), and stalled with millions of trims.
 
-**Exact match** (`pcm_exact_match.sh`): `constant` and `dctcp_legacy` give output
-identical to `-sender_cc_algo constant` and `dctcp` on `one.cm`, `incast.cm` and
-`perm_32n_32c_2MB.cm`, ignoring only PCM lines and fields. The DCTCP runs include
-about 2,300 ECN cuts and 600–800 NACKs each.
+**Exact match** (`pcm_exact_match.sh`): `constant`, `dctcp_legacy` and
+`nscc_legacy` give output identical to `-sender_cc_algo constant`, `dctcp` and
+`nscc` on `one.cm`, `incast.cm` and `perm_32n_32c_2MB.cm`, ignoring only PCM
+lines and fields (and the built-in NSCC's statistics, which the PCM run does
+not keep). The DCTCP runs include about 2,300 ECN cuts and 600–800 NACKs each.
 
 **Sanity runs** (`-sender_cc_only`; mean / max flow completion time):
 
@@ -324,8 +332,12 @@ file with no `invoke` trigger gets a warning.
 11. **The window, bytes in flight and backlog come with every event**, not only
     with sent packets as for other `uet_tx_*` signals, so a handler called for an
     ACK sees them after the ACK.
-12. **Added: `uet_rx_nack_vend_htsim_bytes`**, the bytes in a NACKed packet, which
-    the spec lacks and `dctcp_legacy` needs. Named by the spec's vendor rule
+12. **Added: two vendor signals**, which the spec lacks and the exact ports
+    need. `uet_rx_nack_vend_htsim_bytes` is the bytes in a NACKed packet
+    (`dctcp_legacy`, `nscc_legacy`). `uet_rx_ack_vend_htsim_rts` is 1 when an
+    ACK is for an RTS (request to send) packet, which a sender can send after
+    a retransmit timeout: htsim's NSCC does not use the RTT of such an ACK for
+    its base RTT (`nscc_legacy`). Named by the spec's vendor rule
     (§3.6.18.4.6).
 13. **Added: native units** (`-pcm_units native`), for exact ports. Spec units are
     the default; values are truncated to whole units (a 4150 B ACK is 16 × 256 B),

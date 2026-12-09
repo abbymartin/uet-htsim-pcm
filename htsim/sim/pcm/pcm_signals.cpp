@@ -84,6 +84,11 @@ const std::vector<PcmSignalInfo> kSignals = {
     // name follows the spec's rule for vendor signals (§3.6.18.4.6):
     // uet_rx_<pkt>_vend_<signal_name>.
     {"uet_rx_nack_vend_htsim_bytes",  D::RX,   U::BYTES,        true,  true},
+    // The spec has no signal that tells if an ACK is for an RTS (request to
+    // send) packet. htsim's NSCC does not use the RTT of such an ACK for its
+    // base RTT, so an exact port (nscc_legacy) needs to know. 1 for the ACK of
+    // an RTS packet, 0 for other ACKs.
+    {"uet_rx_ack_vend_htsim_rts",     D::RX,   U::COUNT,        true,  true},
 };
 
 }  // namespace

@@ -1,0 +1,99 @@
+# An exact port of htsim's built-in NSCC (see nscc_legacy.cpp).
+# Run with -pcm_units native (exact), or with -pcm_units spec -pcm_param
+# P_SPEC_ONLY=1 (only the spec's units and signals). Other combinations stop
+# with an error.
+# The parameters are for the evaluation network (100 Gbit/s, RTT 14.02 us).
+cc_algorithm:
+  name: nscc_legacy
+  description: "htsim's built-in NSCC, ported to PCM"
+
+signal:
+  # Called on every ACK...
+  - name: uet_rx_ack
+    macro: T_ACK
+    accumulator: uet_op_sum
+    trigger: {op: wc, mode_refval: 1 0, arm_mode: continuous, action: invoke,
+              invoke_deadline: 0}
+  - name: uet_rx_ack_bytes
+    macro: S_ACK_BYTES
+    accumulator: uet_op_sum
+  - name: uet_rx_ack_ecn
+    macro: S_ACK_ECN
+    accumulator: uet_op_sum
+  - name: uet_rx_ack_rtt
+    macro: S_ACK_RTT
+    accumulator: uet_op_last
+  - name: uet_rx_ack_rtt  # changes only with a new sample
+    macro: S_ACK_RTT_SUM
+    accumulator: uet_op_sum
+  - name: uet_rx_ack_rtt
+    macro: S_ACK_RTT_MIN
+    accumulator: uet_op_min
+  - name: uet_rx_ack_vend_htsim_rts  # ACKs for RTS (request to send) packets
+    macro: S_ACK_RTS
+    accumulator: uet_op_sum
+  # ...and every NACK.
+  - name: uet_rx_nack
+    macro: T_NACK
+    accumulator: uet_op_sum
+    trigger: {op: wc, mode_refval: 1 0, arm_mode: continuous, action: invoke,
+              invoke_deadline: 0}
+  - name: uet_rx_nack_vend_htsim_bytes
+    macro: S_NACK_BYTES
+    accumulator: uet_op_sum
+  - name: uet_rx_nack_rtt
+    macro: S_NACK_RTT_MIN
+    accumulator: uet_op_min
+  - name: uet_tx_cwnd
+    macro: S_CWND
+    accumulator: uet_op_last
+  - name: uet_tx_inflight_bytes
+    macro: S_INFLIGHT
+    accumulator: uet_op_last
+  - name: uet_time_current
+    macro: S_NOW
+    accumulator: uet_op_last
+
+control:
+  # 0 keeps the window the simulator sets up, as the built-in version does.
+  - name: uet_tx_cwnd
+    initial_value: 0
+
+variable:
+  # The built-in version's state (the UecSrc members of the same names).
+  - {macro: V_BASE_RTT, dtype: uint, initial_value: 0}  # 0 until the first call
+  - {macro: V_ACHIEVED_BYTES, dtype: uint, initial_value: 0}
+  - {macro: V_RECEIVED_BYTES, dtype: uint, initial_value: 0}
+  - {macro: V_BYTES_IGNORED, dtype: uint, initial_value: 0}
+  - {macro: V_BYTES_TO_IGNORE, dtype: uint, initial_value: 0}
+  - {macro: V_FI_COUNT, dtype: uint, initial_value: 0}
+  - {macro: V_TRIGGER_QA, dtype: uint, initial_value: 0}
+  - {macro: V_QA_ENDTIME, dtype: uint, initial_value: 0}
+  - {macro: V_INC_BYTES, dtype: uint, initial_value: 0}
+  - {macro: V_AVG_DELAY, dtype: uint, initial_value: 0}
+  - {macro: V_LAST_ADJUST_TIME, dtype: uint, initial_value: 0}
+  - {macro: V_INCREASE, dtype: uint, initial_value: 0}
+  - {macro: V_LAST_DEC_TIME, dtype: uint, initial_value: 0}
+  # The value of each running total at the previous call.
+  - {macro: V_ACK_BYTES_SEEN, dtype: uint, initial_value: 0}
+  - {macro: V_ACK_ECN_SEEN, dtype: uint, initial_value: 0}
+  - {macro: V_ACK_RTT_SUM_SEEN, dtype: uint, initial_value: 0}
+  - {macro: V_ACK_RTS_SEEN, dtype: uint, initial_value: 0}
+  - {macro: V_NACKS_SEEN, dtype: uint, initial_value: 0}
+  - {macro: V_NACK_BYTES_SEEN, dtype: uint, initial_value: 0}
+
+parameter:
+  - {macro: P_MTU, dtype: uint, value: 4150,
+     description: "Packet size in bytes, including headers (htsim's -mtu)"}
+  - {macro: P_MSS, dtype: uint, value: 4086,
+     description: "Packet size without the 64-byte header"}
+  - {macro: P_LINKSPEED, dtype: uint, value: 100000000000,
+     description: "Link speed in bit/s"}
+  - {macro: P_NETWORK_RTT, dtype: uint, value: 14022720,
+     description: "Largest RTT of an empty network in picoseconds (htsim prints it as _network_rtt)"}
+  - {macro: P_QA_GATE, dtype: uint, value: 3,
+     description: "Quick adaptation acts when a flow got less than max window / 2^P_QA_GATE bytes"}
+  - {macro: P_SPEC_ONLY, dtype: uint, value: 0,
+     description: "1, with -pcm_units spec: use only the spec's units and signals (see nscc_legacy.cpp)"}
+  - {macro: P_FIXED_MAX_CWND, dtype: uint, value: 0,
+     description: "1: the largest window stays 1.5 times the network's BDP, as in nscc.yaml. 0: it follows the base RTT, as in the built-in NSCC"}

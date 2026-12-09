@@ -55,10 +55,10 @@ Using binary: ./htsim_uec
 Experiment: PCM DCTCP small 16 node incast, 1.1 us handler time 
 ==========================================
 Running ./htsim_uec -tm connection_matrices/incast.cm -sender_cc_only -end 3000 -pcm ../pcm/algorithms/dctcp.yaml -pcm_handler_time_ns 1100 
-[PASS] Tail FCT 2566.84 us below the target of 2700 us
+[PASS] Tail FCT 2511.54 us below the target of 2640 us
 [PASS] Connection count 15
-FCT Spread 616.596 -> 2566.84 ratio 4.162920291406367
-Summary: PCM: CCCs: 15 Events: 28862 Calls: 8029 DeadlineCalls: 0 TimerEvents: 8028 CwndUpdates: 8028 RequestsWhileBusy: 6810 Errors: 0
+FCT Spread 1226.5 -> 2511.54 ratio 2.047729311047697
+Summary: PCM: CCCs: 15 Events: 26403 Calls: 7895 DeadlineCalls: 0 TimerEvents: 7894 CwndUpdates: 7894 RequestsWhileBusy: 4928 Errors: 0
 Using binary: ./htsim_uec
 
 

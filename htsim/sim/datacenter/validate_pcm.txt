@@ -42,7 +42,7 @@ connection_matrices/incast.cm
 !Param -end 3000
 !Param -pcm ../pcm/algorithms/dctcp.yaml
 !Param -pcm_handler_time_ns 1100
-!tailFCT 2700
+!tailFCT 2640
 connection_matrices/incast_128.cm
 !Experiment PCM NSCC 128 node incast
 !Binary ./htsim_uec

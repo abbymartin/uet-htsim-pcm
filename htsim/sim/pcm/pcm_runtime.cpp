@@ -179,11 +179,27 @@ void PcmCcc::onTimer(PcmTime now) {
     // and a call that was asked for meanwhile starts.
     if (_busy_until && now >= *_busy_until) {
         _busy_until.reset();
+        const uint64_t cwnd_updates = _counters.cwnd_updates;
+        const uint64_t rate_updates = _counters.rate_updates;
         commit(now);
         if (_error)
             return;
         if (_invoke_pending) {
             _invoke_pending = false;
+            // The sender reports its window and send rate with every event
+            // (docs/pcm-plan.md §7 item 11), but no event comes between the end
+            // of one call and a call that starts at once. Without this, that
+            // call would read the window from before the change, and its own
+            // change would then replace the first one.
+            static const PcmSignalInfo* tx_cwnd = pcmFindSignal("uet_tx_cwnd");
+            static const PcmSignalInfo* tx_send_rate = pcmFindSignal("uet_tx_send_rate");
+            std::vector<PcmSignalUpdate> set;
+            if (_counters.cwnd_updates != cwnd_updates)
+                set.push_back({tx_cwnd, int64_t(*_cwnd)});
+            if (_counters.rate_updates != rate_updates)
+                set.push_back({tx_send_rate,
+                               pcmToSignalUnits(tx_send_rate->unit, int64_t(*_send_rate), _units)});
+            _signals.refresh(set);
             invoke(now);
         }
     }

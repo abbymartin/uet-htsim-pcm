@@ -1,7 +1,10 @@
 // -*- c-basic-offset: 4; indent-tabs-mode: nil -*-
-// PCM NSCC: closer approximation to UecSrc's built-in sender-side NSCC.
-// Not exact: this handler does not model quick-adaptation intervals or
-// time-triggered fulfill/eta adjustments.
+// PCM NSCC: a close port of UecSrc's built-in sender-side NSCC, in spec units.
+// It is not exact (nscc_legacy.cpp is). Known differences from the built-in
+// version: the largest window is a constant (P_MAX_CWND) and does not follow
+// the base RTT; the RTT of a NACK does not update the base RTT; and the
+// arithmetic is in floating point, on times in 128 ns and ACK bytes in 256 B.
+// docs/pcm-results.md §5.4 compares the two.
 #include "uet_pcm.h"
 #include <algorithm>
 #include <limits>
